@@ -2,11 +2,12 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+import { CvConversation } from "./CvConversation";
 import App from "./App";
 import { CvPreview } from "./CvPreview";
 import { paginateCvSections } from "./cvPagination";
 import { analysePdfApplication, analyseTextApplication } from "./api/analysis";
-import { parseCv } from "./api/cv";
+import { importPdf, parseCv } from "./api/cv";
 import {
   converseAboutCv,
   generateTailoringSuggestions,
@@ -21,6 +22,7 @@ vi.mock("./api/analysis", () => ({
 
 vi.mock("./api/cv", () => ({
   parseCv: vi.fn(),
+  importPdf: vi.fn(),
 }));
 
 vi.mock("./api/tailoring", () => ({
@@ -591,19 +593,35 @@ describe("App", () => {
     mockedParseCv.mockResolvedValue(successfulStructuredCv);
   });
 
+  test("the public header contains only the home link and leaves storage untouched", () => {
+    const open = vi.fn();
+    vi.stubGlobal("indexedDB", { open });
+    try {
+      render(<App />);
+      const header = within(screen.getByRole("banner"));
+      expect(header.getByRole("link", {name: "Joblyst"})).toHaveAttribute("href", "#analyse");
+      expect(header.getAllByRole("link")).toHaveLength(1);
+      expect(header.queryByRole("button")).toBeNull();
+      expect(screen.queryByText(/saved versions|saved CVs|sign in|sign up/i)).toBeNull();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // Checks that the main application form and primary controls render.
   test("renders the main application form", () => {
     render(<App />);
 
     expect(
       screen.getByRole("heading", {
-        name: /analyse your application/i,
+        name: /analyse\. refine\. apply\./i,
       }),
     ).toBeInTheDocument();
 
     expect(
       screen.getByRole("heading", {
-        name: /your cv/i,
+        name: /^your cv$/i,
       }),
     ).toBeInTheDocument();
 
@@ -615,7 +633,7 @@ describe("App", () => {
 
     expect(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     ).toBeInTheDocument();
   });
@@ -653,7 +671,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -690,7 +708,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -729,7 +747,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -804,7 +822,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -857,7 +875,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -930,7 +948,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -978,7 +996,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -1023,7 +1041,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -1038,6 +1056,7 @@ describe("App", () => {
     ).toBeInTheDocument();
 
     expect(screen.getByText(successfulTailoring.summary)).toBeInTheDocument();
+    expect(screen.getByLabelText("Review & refine, current")).toBeVisible();
 
     expect(mockedGenerateTailoringSuggestions).toHaveBeenCalledWith({
       cvText:
@@ -1081,7 +1100,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -1705,7 +1724,7 @@ describe("App", () => {
       jobDescription,
     );
     await user.click(
-      screen.getByRole("button", { name: /analyse application/i }),
+      screen.getByRole("button", { name: /analyse my cv/i }),
     );
 
     const preview = await screen.findByRole("region", { name: /cv preview/i });
@@ -1800,7 +1819,7 @@ describe("App", () => {
       jobDescription,
     );
     await user.click(
-      screen.getByRole("button", { name: /analyse application/i }),
+      screen.getByRole("button", { name: /analyse my cv/i }),
     );
 
     const editor = await screen.findByRole("region", {
@@ -1857,7 +1876,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -1890,6 +1909,7 @@ describe("App", () => {
       "data-template",
       "executive",
     );
+    expect(screen.getByLabelText("Export CV, complete")).toBeVisible();
     const exportFrame = document.querySelector("iframe");
 
     expect(exportFrame?.contentDocument?.body.innerHTML).toContain(
@@ -1937,7 +1957,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -1998,7 +2018,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -2051,7 +2071,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -2116,7 +2136,7 @@ describe("App", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /analyse application/i,
+        name: /analyse my cv/i,
       }),
     );
 
@@ -2145,4 +2165,109 @@ describe("App", () => {
       }),
     ).not.toBeInTheDocument();
   });
+});
+
+test("reviews an imported PDF and compares its visible preview without AI", async () => {
+  const user = userEvent.setup();
+  const text = "Candidate with Python and React experience.";
+  const job = "Seeking a React developer with Python experience.";
+  vi.mocked(importPdf).mockResolvedValueOnce({ text, cv: successfulStructuredCv });
+  mockedAnalyseTextApplication.mockResolvedValueOnce(successfulAnalysis)
+    .mockResolvedValueOnce({ ...successfulAnalysis, match_score: successfulAnalysis.match_score + 4 });
+  const {container} = render(<App />);
+  const file = new File(["sample"], "cv.pdf", {type:"application/pdf"});
+  await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!, file);
+  expect(await screen.findByLabelText(/review extracted/i)).toHaveValue(text);
+  fireEvent.change(screen.getByLabelText("Job description"),{target:{value:job}});
+  await user.click(screen.getByText("Analyse my CV"));
+  await user.click(await screen.findByText("Reanalyse CV"));
+  expect(await screen.findByText("+4")).toBeVisible();
+  expect(mockedAnalyseTextApplication).toHaveBeenLastCalledWith({
+    cvText:expect.stringContaining(successfulStructuredCv.summary!),jobDescription:job,
+  });
+});
+
+test("Emma applies only selected edits and invalidates stale suggestions",async()=>{
+  const user=userEvent.setup();
+  const cv=successfulStructuredCv;
+  const props={cv,jobDescription:"Looking for a full stack engineer.",onCvChange:vi.fn(),onControlsHostChange:vi.fn()};
+  const result={reply:"Here are two suggestions.",cv:{...cv,headline:"New title",summary:"New summary"}};
+  mockedConverseAboutCv.mockResolvedValueOnce(result).mockResolvedValueOnce(result);
+  const {rerender}=render(<CvConversation {...props}/>);
+  const send=async()=>{
+    await user.type(screen.getByLabelText("Your CV edit request"),"Improve my CV");
+    await user.click(screen.getByText("Send suggestion"));
+  };
+  await send();
+  await user.click(await screen.findByRole("checkbox",{name:/headline/i}));
+  await user.click(screen.getByText("Apply selected"));
+  expect(props.onCvChange).toHaveBeenCalledWith({...cv,summary:"New summary"});
+  await send();
+  rerender(<CvConversation {...props} cv={{...cv,summary:"Later manual edit"}}/>);
+  expect(screen.queryByText("Apply selected")).toBeNull();
+  await user.click(screen.getByText("Discard"));
+  expect(props.onCvChange).toHaveBeenCalledTimes(1);
+});
+
+test("three stages support keyboard navigation and optional AI without losing edits", async () => {
+  mockedAnalyseTextApplication.mockResolvedValueOnce(successfulAnalysis);
+  mockedParseCv.mockResolvedValueOnce(successfulStructuredCv);
+  const user = userEvent.setup();
+  render(<App />);
+  const progress = within(screen.getByRole("list", { name: "Analysis progress" }));
+  const [details, review, finish] = progress.getAllByRole("button");
+  expect(progress.getAllByRole("button")).toHaveLength(3);
+  expect(details).toHaveAttribute("aria-current", "step");
+  expect(review).toBeDisabled();
+  expect(finish).toBeDisabled();
+  const job = screen.getByLabelText("Job description");
+  fireEvent.change(job, { target: { value: "Seeking an experienced Python engineer." } });
+  await user.click(screen.getByText("Paste Text"));
+  const cv = screen.getByLabelText("CV text");
+  fireEvent.change(cv, { target: { value: "Python engineer with three years of experience." } });
+  expect(details).toHaveAttribute("aria-current", "step");
+  await user.click(screen.getByText("Analyse my CV"));
+  await screen.findByText("Analysis complete");
+  expect(details).toHaveAccessibleName("Add your details, complete");
+  expect(review).toHaveAttribute("aria-current", "step");
+  expect(finish).toBeEnabled();
+  expect(screen.queryByRole("button", {name: /^save/i})).toBeNull();
+  expect(screen.getByText(/your edits are temporary/i)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("CV design"), "modern");
+  await user.click(screen.getByRole("button", { name: /continue to export/i }));
+  expect(finish).toHaveAttribute("aria-current", "step");
+  expect(review).toHaveAccessibleName("Review & refine, complete");
+  expect(screen.getByRole("region", { name: "Export CV" })).toHaveFocus();
+  await user.click(details);
+  expect(screen.getByRole("region", { name: "Add your details" })).toHaveFocus();
+  review.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("region", { name: "Review & refine" })).toHaveFocus();
+  expect(screen.getByLabelText("CV design")).toHaveValue("modern");
+  await user.click(finish);
+  expect(screen.getByRole("region", { name: "Export CV" })).toHaveFocus();
+  await user.clear(job);
+  expect(details).toHaveAttribute("aria-current", "step");
+  expect(review).toBeDisabled();
+  expect(finish).toBeDisabled();
+});
+
+test("removing an imported PDF resets the CV step", async () => {
+  const user = userEvent.setup();
+  vi.mocked(importPdf).mockResolvedValueOnce({
+    text: "Developer with extensive React experience.",
+    cv: successfulStructuredCv,
+  });
+  const { container } = render(<App />);
+  await user.upload(
+    container.querySelector<HTMLInputElement>("input[type=file]")!,
+    new File(["sample"], "cv.pdf", { type: "application/pdf" }),
+  );
+  await screen.findByLabelText(/review extracted/i);
+  fireEvent.change(screen.getByLabelText("Job description"), {target:{value:"Seeking a developer with React experience."}});
+  mockedAnalyseTextApplication.mockResolvedValueOnce(successfulAnalysis);
+  await user.click(screen.getByText("Analyse my CV"));
+  expect(await screen.findByLabelText("Add your details, complete")).toBeVisible();
+  await user.click(screen.getByText("Remove"));
+  expect(screen.getByLabelText("Add your details, current")).toBeVisible();
 });

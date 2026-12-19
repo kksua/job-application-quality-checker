@@ -6,10 +6,12 @@ from pydantic import BaseModel, Field
 class AnalysisRequest(BaseModel):
     cv_text: str = Field(
         min_length=20,
+        max_length=30000,
         description="The candidate's CV content.",
     )
     job_description: str = Field(
         min_length=20,
+        max_length=30000,
         description="The target job description.",
     )
 
@@ -54,10 +56,12 @@ class AnalysisResponse(BaseModel):
 class TailoringRequest(BaseModel):
     cv_text: str = Field(
         min_length=20,
+        max_length=30000,
         description="The candidate's CV content.",
     )
     job_description: str = Field(
         min_length=20,
+        max_length=30000,
         description="The target job description.",
     )
 
@@ -68,16 +72,20 @@ class TailoringResponse(BaseModel):
 
 
 class BulletRewriteRequest(BaseModel):
+    action: Literal["bullet", "improve", "tailor", "shorten"] = "bullet"
     bullet: str = Field(
         min_length=3,
+        max_length=3000,
         description="The original CV bullet to rewrite.",
     )
     cv_context: str = Field(
         min_length=20,
+        max_length=30000,
         description="Relevant candidate CV context for fact preservation.",
     )
     job_description: str = Field(
         min_length=20,
+        max_length=30000,
         description="The target job description.",
     )
 
@@ -90,6 +98,7 @@ class CvConversationMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(
         min_length=1,
+        max_length=2000,
         description="A message in the CV editing conversation.",
     )
 
@@ -98,9 +107,10 @@ class CvConversationRequest(BaseModel):
     structured_cv: dict[str, object]
     job_description: str = Field(
         min_length=20,
+        max_length=30000,
         description="The target job description.",
     )
-    messages: list[CvConversationMessage] = Field(min_length=1)
+    messages: list[CvConversationMessage] = Field(min_length=1, max_length=8)
 
 
 class CvConversationResponse(BaseModel):

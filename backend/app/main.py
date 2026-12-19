@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import ai_tailoring, cv
+from app.api import ai_tailoring, auth, cv
 from app.api.analysis import router as analysis_router
 from app.api.health import router as health_router
 from app.api.pdf_analysis import router as pdf_analysis_router
@@ -20,11 +20,12 @@ allowed_origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
+app.include_router(auth.router, prefix="/api")
 app.include_router(health_router, prefix="/api")
 app.include_router(analysis_router, prefix="/api")
 app.include_router(pdf_analysis_router, prefix="/api")

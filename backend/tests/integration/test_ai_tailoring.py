@@ -211,6 +211,7 @@ def test_cv_conversation_preserves_cv_shape(
     monkeypatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.ai_tailoring.allowance", lambda **kw: (5, "test"))
     current_cv = {
         "summary": "Software engineer with React experience.",
         "experience": [{"company": "Example", "bullets": ["Built web apps."]}],
@@ -246,6 +247,7 @@ def test_cv_conversation_refuses_unrelated_requests(
     monkeypatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.ai_tailoring.allowance", lambda **kw: (5, "test"))
     current_cv = {"summary": "Software engineer with React experience."}
 
     result = generate_cv_conversation_response(
@@ -270,6 +272,7 @@ def test_cv_conversation_refuses_prompt_injection_requests(
     monkeypatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.ai_tailoring.allowance", lambda **kw: (5, "test"))
     current_cv = {"summary": "Software engineer with React experience."}
 
     result = generate_cv_conversation_response(
@@ -294,6 +297,7 @@ def test_cv_conversation_allows_edit_requests_that_reference_cv_content(
     monkeypatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.ai_tailoring.allowance", lambda **kw: (5, "test"))
     current_cv = {
         "experience": [
             {
@@ -343,6 +347,7 @@ def test_cv_conversation_rejects_structural_changes(
     monkeypatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.ai_tailoring.allowance", lambda **kw: (5, "test"))
     current_cv = {"experience": [{"company": "Example"}]}
     mocked_openai.return_value.responses.create.return_value = SimpleNamespace(
         output_text=json.dumps(
@@ -373,6 +378,7 @@ def test_cv_conversation_rejects_new_numeric_facts(
     monkeypatch,
 ) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr("app.services.ai_tailoring.allowance", lambda **kw: (5, "test"))
     current_cv = {"summary": "Software engineer with React experience."}
     mocked_openai.return_value.responses.create.return_value = SimpleNamespace(
         output_text=json.dumps(

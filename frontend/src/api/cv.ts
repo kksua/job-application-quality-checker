@@ -1,7 +1,5 @@
+import { API_BASE_URL } from "./base";
 import type { StructuredCv } from "../types/cv";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
 interface ParseCvRequest {
   cvText: string;
@@ -165,4 +163,24 @@ export async function parseCv({
   const data = (await response.json()) as BackendStructuredCv;
 
   return mapStructuredCv(data);
+}
+
+export async function importPdf(file: File) {
+  const form = new FormData();
+  form.append("cv_file", file);
+  const response = await fetch(API_BASE_URL + "/api/cv/import/pdf", {
+    method: "POST",
+    body: form,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.cv_text)
+    throw new Error(
+      typeof data?.detail === "string"
+        ? data.detail
+        : "Could not read the PDF. Try pasting the CV text.",
+    );
+  return {
+    text: data.cv_text as string,
+    cv: data.structured_cv ? mapStructuredCv(data.structured_cv) : null,
+  };
 }

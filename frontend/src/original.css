@@ -1,0 +1,131 @@
+.original-editor {
+  display: grid;
+  grid-template-columns: minmax(265px, 0.75fr) minmax(0, 1.7fr);
+  gap: 20px;
+  align-items: start;
+  margin-block: 22px;
+}
+.original-editor aside {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pdf-tools {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.pdf-tools span {
+  align-self: center;
+}
+.pdf-tools label,
+.pdf-inspector label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+.pdf-tools input,
+.pdf-tools select,
+.pdf-inspector textarea {
+  background: #fff;
+  border: 1px solid #d5cfed;
+  border-radius: 8px;
+  padding: 8px;
+  color: var(--text);
+  font: inherit;
+}
+.pdf-tools input {
+  width: 76px;
+  height: 40px;
+}
+.pdf-inspector textarea {
+  width: 100%;
+  min-height: 130px;
+  resize: vertical;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.pdf-tools button {
+  background: white;
+  color: #504394;
+  border: 1px solid var(--border);
+  font-size: 0.86rem;
+  min-height: 39px;
+}
+.pdf-tools button[aria-pressed="true"],
+.pdf-tools button.primary {
+  background: #6153b9;
+  color: white;
+}
+.pdf-tools button:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px #c9c1ef;
+}
+.pdf-inspector hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 18px 0;
+}
+.original-editor [role="alert"] {
+  color: var(--error);
+  padding: 10px 0;
+}
+.pdf-scroll {
+  overflow: auto;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 6px 22px #352a6715;
+}
+.pdf-sheet {
+  position: relative;
+}
+.pdf-sheet img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.pdf-sheet .pdf-target {
+  position: absolute;
+  background: transparent;
+  border: none;
+  border-radius: 1px;
+  padding: 0;
+  cursor: text;
+  min-width: 0;
+  min-height: 0;
+}
+.pdf-target:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: #7262ed1f;
+  outline: 1.5px solid var(--primary);
+  z-index: 1;
+}
+.pdf-target.overflow {
+  outline: 2px solid #c24161;
+  background: #eb4c6324;
+}
+@media (max-width: 850px) {
+  .original-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pdf-scroll {
+    max-height: 75vh;
+  }
+}
+.pdf-custom {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  margin-block: 12px;
+}
+.pdf-custom label {
+  flex: 1;
+  min-width: 0;
+}
+.pdf-custom input {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  padding: 10px;
+}

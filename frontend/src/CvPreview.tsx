@@ -1,3 +1,4 @@
+import {CV_TEMPLATES,type CvTemplate} from "./templates"
 import {
   Fragment,
   useEffect,
@@ -30,7 +31,25 @@ import type {
   StructuredCv,
 } from "./types/cv";
 
+export interface Layout {
+  template: CvTemplate;
+  sectionOrder: CvSectionId[];
+  sectionTitles: typeof SECTION_LABELS;
+  hiddenSections: CvSectionId[];
+  sectionPlacements: ReturnType<typeof defaultSectionPlacements>;
+  wideSections: CvSectionId[];
+  sidebarWidth: number;
+  fontSize: number;
+  lineSpacing: number;
+  linkedProjectTitles: number[];
+}
+
 interface CvPreviewProps {
+  exportHost?: HTMLDivElement | null;
+  onExport?: () => void;
+  initialTemplate?:CvTemplate;
+  initialLayout?: Layout;
+  onLayout?: (layout:Layout)=>void;
   cv: StructuredCv;
   onCvChange: (cv: StructuredCv) => void;
   controlsHost?: HTMLDivElement | null;
@@ -178,17 +197,6 @@ function CvEditorSkillChips({
     </div>
   );
 }
-
-const CV_TEMPLATES = [
-  { id: "classic", label: "Classic" },
-  { id: "modern", label: "Modern" },
-  { id: "minimal", label: "Minimal" },
-  { id: "executive", label: "Executive" },
-  { id: "creative", label: "Creative" },
-  { id: "compact", label: "Compact" },
-] as const;
-
-type CvTemplate = (typeof CV_TEMPLATES)[number]["id"];
 
 const CV_SECTIONS: Array<{ id: CvSectionId; label: string }> = [
   { id: "profile", label: "Profile" },
@@ -1201,9 +1209,7 @@ function CvEditorEntryCard({
           index={index}
           onDelete={onDelete}
         />
-        <span className="cv-editor-entry-menu" aria-hidden="true">
-          ⌄
-        </span>
+        <span className="cv-editor-entry-menu" aria-hidden="true" />
       </summary>
       <div className="cv-editor-entry-card-body">{children}</div>
     </details>
@@ -1888,35 +1894,91 @@ function CertificationEntry({
 export function CvPreview({
   cv,
   onCvChange,
+  initialLayout,
+  initialTemplate=initialLayout?.template??"classic",
+  onLayout,
   controlsHost = null,
+  exportHost,
+  onExport,
   onRewriteBullet,
 }: CvPreviewProps) {
   const editableCv = useMemo(() => normalizeStructuredCv(cv), [cv]);
-  const [template, setTemplate] = useState<CvTemplate>("classic");
+  const [template, setTemplate] = useState<CvTemplate>(
+    initialTemplate,
+  );
   const [editMode, setEditMode] = useState(false);
   const [sectionOrder, setSectionOrder] = useState(
-    CV_SECTIONS.map(({ id }) => id),
+    initialLayout?.sectionOrder ?? CV_SECTIONS.map(({ id }) => id),
   );
   const [expandedSections, setExpandedSections] = useState<CvSectionId[]>([]);
-  const [draggedSection, setDraggedSection] = useState<CvSectionId | null>(null);
-  const [openSectionMenu, setOpenSectionMenu] = useState<CvSectionId | null>(null);
-  const [sectionTitles, setSectionTitles] = useState(SECTION_LABELS);
-  const [hiddenSections, setHiddenSections] = useState<CvSectionId[]>([]);
-  const [sectionPlacements, setSectionPlacements] = useState(() =>
-    defaultSectionPlacements("classic"),
+  const [draggedSection, setDraggedSection] = useState<CvSectionId | null>(
+    null,
   );
-  const [wideSections, setWideSections] = useState<CvSectionId[]>([]);
-  const [sidebarWidth, setSidebarWidth] = useState(30);
-  const [fontSize, setFontSize] = useState(12);
-  const [lineSpacing, setLineSpacing] = useState(1.4);
+  const [openSectionMenu, setOpenSectionMenu] = useState<CvSectionId | null>(
+    null,
+  );
+  const [sectionTitles, setSectionTitles] = useState(
+    initialLayout?.sectionTitles ?? SECTION_LABELS,
+  );
+  const [hiddenSections, setHiddenSections] = useState<CvSectionId[]>(
+    initialLayout?.hiddenSections ?? [],
+  );
+  const [sectionPlacements, setSectionPlacements] = useState(
+    () =>
+      initialLayout?.template===initialTemplate ? initialLayout.sectionPlacements : defaultSectionPlacements(initialTemplate),
+  );
+  const [wideSections, setWideSections] = useState<CvSectionId[]>(
+    initialLayout?.wideSections ?? [],
+  );
+  const [sidebarWidth, setSidebarWidth] = useState(
+    initialLayout?.sidebarWidth ?? 30,
+  );
+  const [fontSize, setFontSize] = useState(initialLayout?.fontSize ?? 12);
+  const [lineSpacing, setLineSpacing] = useState(
+    initialLayout?.lineSpacing ?? 1.4,
+  );
   const [undoStack, setUndoStack] = useState<EditorUndoState[]>([]);
   const [sectionHeights, setSectionHeights] = useState<
     Partial<Record<CvSectionId, number>>
   >({});
   const [pageBodyHeight, setPageBodyHeight] = useState(760);
-  const [activeRewrite, setActiveRewrite] =
-    useState<ActiveBulletRewrite | null>(null);
-  const [linkedProjectTitles, setLinkedProjectTitles] = useState<number[]>([]);
+  const [rewrite, setRewrite] = useState<{
+    source: StructuredCv;
+    value: ActiveBulletRewrite;
+  } | null>(null);
+  const activeRewrite = rewrite?.source === cv ? rewrite.value : null;
+  function setActiveRewrite(value: ActiveBulletRewrite | null) {
+    setRewrite(value ? { source: cv, value } : null);
+  }
+  const [linkedProjectTitles, setLinkedProjectTitles] = useState<number[]>(
+    initialLayout?.linkedProjectTitles ?? [],
+  );
+  useEffect(() => {
+    onLayout?.({
+      template,
+      sectionOrder,
+      sectionTitles,
+      hiddenSections,
+      sectionPlacements,
+      wideSections,
+      sidebarWidth,
+      fontSize,
+      lineSpacing,
+      linkedProjectTitles,
+    });
+  }, [
+    onLayout,
+    template,
+    sectionOrder,
+    sectionTitles,
+    hiddenSections,
+    sectionPlacements,
+    wideSections,
+    sidebarWidth,
+    fontSize,
+    lineSpacing,
+    linkedProjectTitles,
+  ]);
   const previewPagesRef = useRef<HTMLDivElement | null>(null);
   const sectionControlsRef = useRef<HTMLDivElement | null>(null);
   const draggedEntryRef = useRef<CvEntryDragState | null>(null);
@@ -2028,12 +2090,16 @@ export function CvPreview({
       const page = pages.querySelector<HTMLElement>(".cv-preview-page");
       const header = page?.querySelector<HTMLElement>(".cv-preview-header");
       if (!page || !header) return;
+      // Fit the A4 preview without scaling the dimensions used for pagination.
+      if (page.offsetWidth && pages.clientWidth) {
+        pages.style.setProperty("--page-scale", String(Math.min(1, pages.clientWidth / page.offsetWidth)));
+      }
       const pageStyle = window.getComputedStyle(page);
       const contentHeight =
         page.clientHeight -
         Number.parseFloat(pageStyle.paddingTop) -
         Number.parseFloat(pageStyle.paddingBottom) -
-        header.getBoundingClientRect().height -
+        header.offsetHeight -
         24;
       setPageBodyHeight((current) =>
         Math.abs(current - contentHeight) > 2 ? contentHeight : current,
@@ -2044,7 +2110,7 @@ export function CvPreview({
         .querySelectorAll<HTMLElement>(".cv-layout-section[data-section]")
         .forEach((element) => {
           const sectionId = element.dataset.section as CvSectionId;
-          const height = element.getBoundingClientRect().height;
+          const height = element.offsetHeight;
           nextHeights[sectionId] = Math.max(nextHeights[sectionId] ?? 0, height);
         });
       setSectionHeights((current) => {
@@ -3065,6 +3131,22 @@ export function CvPreview({
     onCvChange(nextCv);
   }
 
+  const exportActions = (
+      <div className="cv-preview-actions">
+        <button
+          type="button"
+          onClick={() => {
+            if (previewPagesRef.current) {
+              exportPreviewPdf(previewPagesRef.current);
+              onExport?.();
+            }
+          }}
+        >
+          Export PDF
+        </button>
+      </div>
+  );
+
   return (
     <section className="cv-preview-shell" aria-label="CV preview">
       {controlsHost &&
@@ -3077,7 +3159,7 @@ export function CvPreview({
               onClick={() => setEditMode(false)}
               type="button"
             >
-              Save changes
+              Done editing
             </button>
             <button
               aria-label="Undo last CV edit"
@@ -3255,7 +3337,7 @@ export function CvPreview({
                     onClick={() => toggleSectionExpanded(sectionId)}
                     type="button"
                   >
-                    <span aria-hidden="true">⌄</span>
+                    <span aria-hidden="true" />
                   </button>
                   <div
                     className="cv-section-more"
@@ -3422,18 +3504,7 @@ export function CvPreview({
         ))}
       </div>
 
-      <div className="cv-preview-actions">
-        <button
-          type="button"
-          onClick={() => {
-            if (previewPagesRef.current) {
-              exportPreviewPdf(previewPagesRef.current);
-            }
-          }}
-        >
-          Export PDF
-        </button>
-      </div>
+      {exportHost ? createPortal(exportActions, exportHost) : exportActions}
     </section>
   );
 }

@@ -43,11 +43,16 @@ Users can paste or upload a CV, analyse it against a target role, review ATS rea
 
 ## Main Features
 
+- Guest access without an account. Export a PDF before refreshing or leaving the page.
+
 - CV vs job description analysis using plain text or pdf as input
 - Weighted job-match score 
 - ATS readiness analysis
 - AI-generated job-specific headline and summary
-- Conversational AI CV edit suggestions require explicit approval and update a one-page live preview for pasted CV text
+- Edit text directly in the uploaded PDF layout or switch to one of six Joblyst templates
+- Review and approve AI improvements for selected passages, undo edits, and check fit before download
+- Review individual Emma suggestions before applying them
+- Compare original and edited match scores, ATS readiness and skill counts
 - AI bullet rewriting for experience and projects
 - Text-area editing for CV sections
 - Six monochrome A4 CV templates with natural multi-page layout, section ordering, rename/delete controls, sidebar placement, rich-text formatting and undo in the scrollable Edit panel below the chat
@@ -91,24 +96,24 @@ cd job-application-quality-checker
 ### Backend setup
 ```bash
 cd backend
-source .venv/bin/activate
+python3.12 -m venv .venv312
+source .venv312/bin/activate
 python -m pip install -e ".[dev]"
 uvicorn app.main:app --reload
 ```
 
 The API runs at `http://127.0.0.1:8000`.
 
-Required environment variable for AI features:
-
-```bash
-cp .env.example .env
-OPENAI_API_KEY=...
-```
+Run the frontend in a second terminal from the repository root. Vite proxies
+`/api` to the backend. The default configuration supports analysis, manual
+editing, comparison, local saving and PDF export without an OpenAI key.
+For live AI, see [production setup and safeguards](docs/production.md).
+Use separate credentials and a separate Redis database for development.
 
 Core checks:
 
 ```bash
-ruff format .
+ruff format --check .
 ruff check .
 mypy app
 pytest
@@ -118,16 +123,14 @@ pytest
 
 ```bash
 cd frontend
+npm ci
 npm run dev
 ```
 
 The app runs at `http://127.0.0.1:5173`.
 
-Optional frontend environment override:
-
-```bash
-VITE_API_BASE_URL=http://127.0.0.1:8000
-```
+Keep `VITE_API_BASE_URL` unset for same-origin requests. If using a separate
+API origin, configure CORS and check that the browser accepts the visitor cookie.
 
 Core checks:
 
@@ -139,13 +142,30 @@ npm run test:run
 
 ---
 
-## Future improvements
+## Original CV editor
 
-- AI tailoring for imported CV pdf
-- Better PDF layout extraction
-- docx CV export
-- Job URL import
-- Multiple CV templates
-- Multilingual CV tailoring
-- Before vs after match-score comparison
-- User accounts
+Upload a text-based PDF, enter a job description and click **Analyse Application**.
+The extracted text box is for correcting analysis input. To change the actual PDF,
+choose **Original CV** under **CV design**, select a passage on the rendered page
+and click **Apply edit** after editing it. Emma can suggest changes to that
+selection. Each AI action uses the same allowance as template editing.
+
+Use **Reanalyse CV** to compare the applied content with the initial analysis.
+PDF reading order can differ from the extracted input for multiple columns.
+**Export PDF** downloads a PDF with the edited text in place. If text is too
+long, shorten it, reduce the size or select a template with flexible layout.
+Check links and formatting in the downloaded file. Editing visible text does
+not change hyperlink destinations and is not a secure redaction tool.
+
+Switch designs with the same selector. Unique matching text carries across designs.
+Ambiguous changes and formatting remain local to the current design.
+Use **Export CV** to download the edited PDF or open the print dialog for a template.
+
+## Limitations and future improvements
+
+- Text-based PDFs only. Check extracted text, especially multi-column layouts. Scans require OCR.
+- Original editing supports horizontal text on up to ten standard, unrotated PDF pages under the 5 MB upload limit. Nested or unsupported layouts fall back to templates.
+- PDFium renders pages and replaces selected text objects. ReportLab provides font metrics. Edits use standard PDF fonts with Western European characters and retain the original line positions. Custom fonts, complex scripts and automatic page reflow are not supported in this mode.
+- Reanalysis scores the visible preview text. Check the exported document before applying.
+- The guest release leaves earlier browser saves untouched. It does not open the local library or store new drafts.
+- Future work includes DOCX import, cloud sync and multilingual tailoring.

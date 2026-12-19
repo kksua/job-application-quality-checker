@@ -17,18 +17,14 @@ router = APIRouter(
 MAX_PDF_SIZE_BYTES = 5 * 1024 * 1024
 
 
-@router.post("/pdf", response_model=AnalysisResponse)
-async def analyse_pdf_application(
-    cv_file: Annotated[UploadFile, File()],
-    job_description: Annotated[str, Form(min_length=20)],
-) -> AnalysisResponse:
+async def read_pdf(cv_file: UploadFile) -> str:
     if cv_file.content_type != "application/pdf":
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="Only PDF files are supported.",
         )
 
-    pdf_content = await cv_file.read()
+    pdf_content = await cv_file.read(MAX_PDF_SIZE_BYTES + 1)
 
     if len(pdf_content) > MAX_PDF_SIZE_BYTES:
         raise HTTPException(
@@ -40,10 +36,21 @@ async def analyse_pdf_application(
         cv_text = extract_text_from_pdf(pdf_content)
     except PdfExtractionError as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(error),
         ) from error
 
+    if len(cv_text) > 30000:
+        raise HTTPException(422, "Please shorten the CV to 30,000 characters.")
+    return cv_text
+
+
+@router.post("/pdf", response_model=AnalysisResponse)
+async def analyse_pdf_application(
+    cv_file: Annotated[UploadFile, File()],
+    job_description: Annotated[str, Form(min_length=20, max_length=30000)],
+) -> AnalysisResponse:
+    cv_text = await read_pdf(cv_file)
     return analyse_application_text(
         cv_text=cv_text,
         job_description=job_description,

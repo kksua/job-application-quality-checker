@@ -1,8 +1,10 @@
-import type { BulletRewriteResponse, TailoringResponse } from "../types/analysis";
+import { API_BASE_URL } from "./base";
+import { aiFetch } from "./usage";
+import type {
+  BulletRewriteResponse,
+  TailoringResponse,
+} from "../types/analysis";
 import type { StructuredCv } from "../types/cv";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
 interface TailoringRequest {
   cvText: string;
@@ -10,6 +12,7 @@ interface TailoringRequest {
 }
 
 interface BulletRewriteRequest {
+  action?: "improve" | "tailor" | "shorten";
   bullet: string;
   cvContext: string;
   jobDescription: string;
@@ -20,22 +23,22 @@ export interface CvConversationMessage {
   content: string;
 }
 
-interface CvConversationRequest {
-  cv: StructuredCv;
+interface CvConversationRequest<T> {
+  cv: T;
   jobDescription: string;
   messages: CvConversationMessage[];
 }
 
-interface CvConversationResponse {
+interface CvConversationResponse<T> {
   reply: string;
-  structured_cv: StructuredCv;
+  structured_cv: T;
 }
 
 export async function generateTailoringSuggestions({
   cvText,
   jobDescription,
 }: TailoringRequest): Promise<TailoringResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/tailoring`, {
+  const response = await aiFetch(`${API_BASE_URL}/api/tailoring`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -50,7 +53,9 @@ export async function generateTailoringSuggestions({
     const body = await response.json().catch(() => null);
 
     throw new Error(
-      body?.detail ?? "AI tailoring suggestions could not be generated.",
+      typeof body?.detail === "string"
+        ? body.detail
+        : "AI tailoring suggestions could not be generated.",
     );
   }
 
@@ -58,16 +63,18 @@ export async function generateTailoringSuggestions({
 }
 
 export async function rewriteBullet({
+  action,
   bullet,
   cvContext,
   jobDescription,
 }: BulletRewriteRequest): Promise<BulletRewriteResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/tailoring/bullet`, {
+  const response = await aiFetch(`${API_BASE_URL}/api/tailoring/bullet`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
+      action,
       bullet,
       cv_context: cvContext,
       job_description: jobDescription,
@@ -78,7 +85,9 @@ export async function rewriteBullet({
     const body = await response.json().catch(() => null);
 
     throw new Error(
-      body?.detail ?? "AI bullet rewrite could not be generated.",
+      typeof body?.detail === "string"
+        ? body.detail
+        : "AI bullet rewrite could not be generated.",
     );
   }
 
@@ -89,15 +98,17 @@ export async function rewriteBullet({
   };
 }
 
-export async function converseAboutCv({
+export async function converseAboutCv<
+  T extends StructuredCv | { description: string } = StructuredCv,
+>({
   cv,
   jobDescription,
   messages,
-}: CvConversationRequest): Promise<{
+}: CvConversationRequest<T>): Promise<{
   reply: string;
-  cv: StructuredCv;
+  cv: T;
 }> {
-  const response = await fetch(`${API_BASE_URL}/api/tailoring/conversation`, {
+  const response = await aiFetch(`${API_BASE_URL}/api/tailoring/conversation`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -105,7 +116,7 @@ export async function converseAboutCv({
     body: JSON.stringify({
       structured_cv: cv,
       job_description: jobDescription,
-      messages,
+      messages: messages.slice(-8),
     }),
   });
 
@@ -113,11 +124,13 @@ export async function converseAboutCv({
     const body = await response.json().catch(() => null);
 
     throw new Error(
-      body?.detail ?? "The CV could not be updated from this conversation.",
+      typeof body?.detail === "string"
+        ? body.detail
+        : "The CV could not be updated from this conversation.",
     );
   }
 
-  const data = (await response.json()) as CvConversationResponse;
+  const data = (await response.json()) as CvConversationResponse<T>;
 
   return {
     reply: data.reply,

@@ -1,7 +1,22 @@
-import { useRef, useState } from "react";
+import { Navigation } from "./Navigation";
+import { AnalysisReport, Suggestions } from "./AnalysisReport";
+import { OriginalEditor } from "./OriginalEditor";
+import {
+  content,
+  editBlock,
+  preview,
+  syncTemplate,
+  type Original,
+} from "./original";
+import { CV_TEMPLATES, type CvTemplate } from "./templates";
+type Revision = { pdf: Original; cv: StructuredCv | null };
+import type { Library as LibraryComponent, Snapshot } from "./Library";
+import { Allowance, ScoreReview } from "./ScoreReview";
+import type { Layout } from "./CvPreview";
+import { useRef, useState, useMemo, useCallback } from "react";
 
-import { analysePdfApplication, analyseTextApplication } from "./api/analysis";
-import { parseCv } from "./api/cv";
+import { analyseTextApplication } from "./api/analysis";
+import { importPdf, parseCv } from "./api/cv";
 import { generateTailoringSuggestions, rewriteBullet } from "./api/tailoring";
 import { CvConversation } from "./CvConversation";
 import { CvPreview } from "./CvPreview";
@@ -10,9 +25,25 @@ import type { StructuredCv } from "./types/cv";
 
 import "./App.css";
 
+const number = new Intl.NumberFormat("en");
+function words(text: string) {
+  const count = text.match(/\S+/g)?.length ?? 0;
+  return number.format(count) + (count === 1 ? " word" : " words");
+}
+
 type CvInputMode = "text" | "pdf";
 
-function App() {
+function App({
+  owner,
+  library: Library,
+  account,
+}: {
+  owner?: string;
+  library?: typeof LibraryComponent;
+  account?: React.ReactNode;
+}) {
+  const [libraryOpen, setLibraryOpen] = useState(false);
+
   const [cvInputMode, setCvInputMode] = useState<CvInputMode>("pdf");
 
   const [cvText, setCvText] = useState("");
@@ -53,26 +84,177 @@ function App() {
 
   const resultsRef = useRef<HTMLElement | null>(null);
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
-    const file = event.target.files?.[0] ?? null;
-
-    setSelectedFile(file);
-    setAnalysisResult(null);
-    setStructuredCv(null);
-    setOriginalStructuredCv(null);
-    setParserMessage(null);
-    setParserMessageIsError(false);
+  const [layout, setLayout] = useState<Layout>();
+  const [version, setVersion] = useState(0);
+  const [readyPdf, setReadyPdf] = useState<Original>();
+  const [pdf, setPdf] = useState<Original>();
+  const [pdfError, setPdfError] = useState("");
+  const [past, setPast] = useState<Revision[]>([]);
+  const [future, setFuture] = useState<Revision[]>([]);
+  const [design, setDesign] = useState<CvTemplate>();
+  const [finishVersion, setFinishVersion] = useState<string>();
+  const [exportHost, setExportHost] = useState<HTMLDivElement | null>(null);
+  const [exportedVersion, setExportedVersion] = useState<string>();
+  function clearHistory() {
+    setFinishVersion(undefined);
+    setExportedVersion(undefined);
+    setReadyPdf(undefined);
+    setPast([]);
+    setFuture([]);
+    setDesign(undefined);
+    setPdfError("");
+  }
+  function commit(value: Revision) {
+    if (pdf) setPast([...past.slice(-39), { pdf, cv: structuredCv }]);
+    setFuture([]);
+    setPdf(value.pdf);
+    setStructuredCv(value.cv);
+  }
+  function undo(redo = false) {
+    const from = redo ? future : past;
+    const target = from.at(-1);
+    if (!target || !pdf) return;
+    const now = { pdf, cv: structuredCv };
+    setPast(redo ? [...past, now] : past.slice(0, -1));
+    setFuture(redo ? future.slice(0, -1) : [...future, now]);
+    setPdf({ ...target.pdf, active: pdf.active });
+    setStructuredCv(target.cv);
+    setVersion((v) => v + 1);
     resetTailoring();
+  }
+  function changeCv(next: StructuredCv) {
+    if (pdf && structuredCv)
+      commit({ pdf: syncTemplate(pdf, structuredCv, next), cv: next });
+    else setStructuredCv(next);
+  }
+  function switchDesign(name: string) {
+    if (pdf) setPdf({ ...pdf, active: name === "original" });
+    setDesign(CV_TEMPLATES.find((t) => t.id === name)?.id);
+    setVersion((v) => v + 1);
+  }
+  const [lastScore, setLastScore] = useState<{ key: string; score: number }>();
+  const reviewKey = useMemo(
+    () =>
+      JSON.stringify([
+        structuredCv,
+        layout,
+        jobDescription,
+        cvText,
+        pdf?.active,
+        pdf?.edits,
+      ]),
+    [structuredCv, layout, jobDescription, cvText, pdf],
+  );
+  const markExported = useCallback(
+    () => setExportedVersion(reviewKey),
+    [reviewKey],
+  );
+  const updatedScore =
+    lastScore?.key === reviewKey ? lastScore.score : undefined;
+  const canExport = !!analysisResult && !!(structuredCv || pdf);
+  const snapshot = useMemo(
+    () =>
+      Library && canExport && analysisResult
+        ? {
+            cvText,
+            pdf,
+            cv: structuredCv,
+            original: originalStructuredCv,
+            analysis: analysisResult,
+            jobDescription,
+            layout,
+            updatedScore,
+          }
+        : null,
+    [
+      Library,
+      canExport,
+      pdf,
+      structuredCv,
+      originalStructuredCv,
+      analysisResult,
+      cvText,
+      jobDescription,
+      layout,
+      updatedScore,
+    ],
+  );
+  const [imported, setImported] =
+    useState<Awaited<ReturnType<typeof importPdf>>>();
+  const [reading, setReading] = useState(false);
+  const generation = useRef(0);
+
+  function restore(saved: Snapshot) {
+    generation.current++;
+    setReading(false);
+    setIsLoading(false);
+    clearHistory();
+    setPdf(saved.pdf);
+    setCvInputMode(saved.pdf ? "pdf" : "text");
+    setSelectedFile(saved.pdf?.file ?? null);
+    setImported(
+      saved.pdf ? { text: saved.cvText, cv: saved.original } : undefined,
+    );
+    setErrorMessage(null);
+    resetTailoring();
+    setCvText(saved.cvText);
+    setJobDescription(saved.jobDescription);
+    setStructuredCv(saved.cv);
+    setOriginalStructuredCv(saved.original);
+    setLayout(saved.layout);
+    setAnalysisResult(saved.analysis);
+    setLastScore(
+      saved.updatedScore === undefined
+        ? undefined
+        : {
+            key: JSON.stringify([
+              saved.cv,
+              saved.layout,
+              saved.jobDescription,
+              saved.cvText,
+              saved.pdf?.active,
+              saved.pdf?.edits,
+            ]),
+            score: saved.updatedScore,
+          },
+    );
+    setVersion((v) => v + 1);
+  }
+  async function loadFile(file: File) {
+    const id = ++generation.current;
+    setIsLoading(false);
+    setSelectedFile(file);
+    setImported(undefined);
+    setCvText("");
+    setErrorMessage(null);
+    resetResults();
+    setReading(true);
+    try {
+      if (file.size > 5 * 1024 * 1024)
+        throw new Error("The PDF must be 5 MB or smaller.");
+      const result = await importPdf(file);
+      if (id !== generation.current) return;
+      setImported(result);
+      setCvText(result.text);
+    } catch (error) {
+      if (id === generation.current)
+        setErrorMessage(
+          error instanceof Error ? error.message : "Could not read the file.",
+        );
+    } finally {
+      if (id === generation.current) setReading(false);
+    }
   }
 
   function removeFile(): void {
+    setIsLoading(false);
+    setErrorMessage(null);
+    generation.current++;
+    setReading(false);
     setSelectedFile(null);
-    setAnalysisResult(null);
-    setStructuredCv(null);
-    setOriginalStructuredCv(null);
-    setParserMessage(null);
-    setParserMessageIsError(false);
-    resetTailoring();
+    setImported(undefined);
+    setCvText("");
+    resetResults();
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -86,7 +268,17 @@ function App() {
     setUseSuggestedSummary(false);
   }
 
+  function invalidateAnalysis() {
+    if (isLoading) {
+      generation.current++;
+      setIsLoading(false);
+    }
+    resetResults();
+  }
+
   function resetResults(): void {
+    clearHistory();
+    setPdf(undefined);
     setAnalysisResult(null);
     setStructuredCv(null);
     setOriginalStructuredCv(null);
@@ -95,7 +287,14 @@ function App() {
     resetTailoring();
   }
 
+  const hasCv = cvInputMode === "text" || !!selectedFile;
+  const cvReady = hasCv && cvText.trim().length >= 20 && cvText.length <= 30000;
+  const jobReady =
+    jobDescription.trim().length >= 20 && jobDescription.length <= 30000;
+
   async function handleAnalyse(): Promise<void> {
+    clearHistory();
+    setPdf(undefined);
     setErrorMessage(null);
     setAnalysisResult(null);
     setStructuredCv(null);
@@ -104,69 +303,86 @@ function App() {
     setParserMessageIsError(false);
     resetTailoring();
 
-    if (jobDescription.trim().length < 20) {
+    if (cvText.length > 30000 || jobDescription.length > 30000) {
+      setErrorMessage("Each input must be 30,000 characters or fewer.");
+      return;
+    }
+    if (!jobReady) {
       setErrorMessage(
         "Please enter a job description containing at least 20 characters.",
       );
       return;
     }
 
-    if (cvInputMode === "text" && cvText.trim().length < 20) {
+    if (hasCv && !cvReady) {
       setErrorMessage(
         "Please enter CV text containing at least 20 characters.",
       );
       return;
     }
 
-    if (cvInputMode === "pdf" && !selectedFile) {
+    if (!hasCv) {
       setErrorMessage("Please upload a PDF CV.");
       return;
     }
 
+    const id = ++generation.current;
     try {
       setIsLoading(true);
 
-      if (cvInputMode === "text") {
-        const result = await analyseTextApplication({
-          cvText,
-          jobDescription,
-        });
+      setLayout(undefined);
+      setLastScore(undefined);
+      setVersion((v) => v + 1);
+      const result = await analyseTextApplication({
+        cvText,
+        jobDescription,
+      });
 
-        setAnalysisResult(result);
-
+      if (id !== generation.current) return;
+      if (cvInputMode === "pdf" && selectedFile) {
         try {
-          const parsedCv = await parseCv({
+          const original = await preview(selectedFile, {}, 0);
+          if (id !== generation.current) return;
+          setPdf({
+            file: selectedFile,
+            blocks: original.blocks,
+            edits: {},
+            active: true,
+            separate: cvText !== imported?.text,
+          });
+        } catch (e) {
+          if (id !== generation.current) return;
+          setPdfError(
+            e instanceof Error ? e.message : "Original editing unavailable.",
+          );
+        }
+      }
+      setAnalysisResult(result);
+
+      try {
+        const parsedCv =
+          (cvInputMode === "pdf" && cvText === imported?.text && imported.cv) ||
+          (await parseCv({
             cvText,
             jobDescription,
-          });
+          }));
 
-          setStructuredCv(parsedCv);
-          setOriginalStructuredCv(parsedCv);
-          setParserMessage(null);
-          setParserMessageIsError(false);
-        } catch (error) {
-          console.error("Structured CV parsing failed:", error);
-
-          setStructuredCv(null);
-          setOriginalStructuredCv(null);
-          setParserMessage(
-            "We analysed your application, but could not build the editable CV preview from this CV text.",
-          );
-          setParserMessageIsError(true);
-        }
-      } else {
-        const result = await analysePdfApplication(
-          selectedFile as File,
-          jobDescription,
-        );
-
-        setAnalysisResult(result);
-        setParserMessage(
-          "Structured CV preview is available for pasted CV text. PDF uploads can still be analysed below.",
-        );
+        if (id !== generation.current) return;
+        setStructuredCv(parsedCv);
+        setOriginalStructuredCv(parsedCv);
+        setParserMessage(null);
         setParserMessageIsError(false);
-      }
+      } catch (error) {
+        if (id !== generation.current) return;
+        console.error("Structured CV parsing failed:", error);
 
+        setStructuredCv(null);
+        setOriginalStructuredCv(null);
+        setParserMessage(
+          "We analysed your application, but could not build the editable CV preview from this CV text.",
+        );
+        setParserMessageIsError(true);
+      }
       window.setTimeout(() => {
         resultsRef.current?.scrollIntoView({
           behavior: "smooth",
@@ -174,17 +390,19 @@ function App() {
         });
       }, 100);
     } catch (error) {
+      if (id !== generation.current) return;
       setErrorMessage(
         error instanceof Error
           ? error.message
           : "The application could not be analysed.",
       );
     } finally {
-      setIsLoading(false);
+      if (id === generation.current) setIsLoading(false);
     }
   }
 
   async function handleGenerateTailoring(): Promise<void> {
+    const id = generation.current;
     setTailoringError(null);
     setUseSuggestedHeadline(false);
     setUseSuggestedSummary(false);
@@ -193,11 +411,13 @@ function App() {
       setIsTailoring(true);
 
       const result = await generateTailoringSuggestions({
-        cvText,
+        cvText: pdf?.active ? content(pdf) : cvText,
         jobDescription,
       });
 
-      setTailoringResult(result);
+      if (id === generation.current) {
+        setTailoringResult(result);
+      }
     } catch (error) {
       setTailoringError(
         error instanceof Error
@@ -214,656 +434,641 @@ function App() {
       return;
     }
 
-    setStructuredCv((currentCv) =>
-      currentCv ? { ...currentCv, headline: tailoringResult.headline } : null,
-    );
+    if (structuredCv)
+      changeCv({ ...structuredCv, headline: tailoringResult.headline });
     setUseSuggestedHeadline(true);
   }
-
-  function keepOriginalHeadline(): void {
-    setStructuredCv((currentCv) =>
-      currentCv
-        ? { ...currentCv, headline: originalStructuredCv?.headline ?? null }
-        : null,
-    );
+  function keepOriginalHeadline() {
+    if (structuredCv)
+      changeCv({
+        ...structuredCv,
+        headline: originalStructuredCv?.headline ?? null,
+      });
     setUseSuggestedHeadline(false);
   }
-
-  function useTailoredSummary(): void {
-    if (!tailoringResult) {
-      return;
-    }
-
-    setStructuredCv((currentCv) =>
-      currentCv ? { ...currentCv, summary: tailoringResult.summary } : null,
-    );
+  function useTailoredSummary() {
+    if (structuredCv && tailoringResult)
+      changeCv({ ...structuredCv, summary: tailoringResult.summary });
     setUseSuggestedSummary(true);
   }
-
-  function keepOriginalSummary(): void {
-    setStructuredCv((currentCv) =>
-      currentCv
-        ? { ...currentCv, summary: originalStructuredCv?.summary ?? null }
-        : null,
-    );
+  function keepOriginalSummary() {
+    if (structuredCv)
+      changeCv({
+        ...structuredCv,
+        summary: originalStructuredCv?.summary ?? null,
+      });
     setUseSuggestedSummary(false);
   }
 
-  return (
-    <main className="app-shell">
-      <section className="hero">
-        <h1>Analyse your application</h1>
+  const finished = canExport && exportedVersion === reviewKey;
+  const reviewed = canExport && (finished || finishVersion === reviewKey);
+  const steps = [
+    {
+      label: "Add your details",
+      target: "details",
+      available: true,
+      complete: !!analysisResult,
+    },
+    {
+      label: "Review & refine",
+      target: "review",
+      available: !!analysisResult,
+      complete: reviewed,
+    },
+    {
+      label: "Export CV",
+      target: "finish",
+      available: canExport,
+      complete: finished,
+    },
+  ];
+  const currentStep = steps.findIndex((step) => !step.complete);
 
-        <p>
-          Paste your CV and job description to reveal your match score, ATS
-          readiness, skill gaps, and writing issues in seconds.
-        </p>
-      </section>
+  function navigateTo(target: string) {
+    const section = document.getElementById(target);
+    if (!section) return;
+    if (target === "finish") setFinishVersion(reviewKey);
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: "start" });
+  }
 
-      <section className="workspace">
-        <div className="input-grid">
-          <section className="input-panel">
-            <div className="section-heading-row input-panel-header">
-              <h2>Your CV</h2>
-
-              <div className="input-toggle" aria-label="Choose CV input method">
-                <button
-                  type="button"
-                  className={cvInputMode === "text" ? "active" : ""}
-                  onClick={() => {
-                    setCvInputMode("text");
-                    resetResults();
-                  }}
-                >
-                  Paste Text
-                </button>
-
-                <button
-                  type="button"
-                  className={cvInputMode === "pdf" ? "active" : ""}
-                  onClick={() => {
-                    setCvInputMode("pdf");
-                    resetResults();
-                  }}
-                >
-                  Upload PDF
-                </button>
-              </div>
-            </div>
-
-            {cvInputMode === "pdf" ? (
-              <div
-                className="upload-area"
-                onClick={() => fileInputRef.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    fileInputRef.current?.click();
-                  }
-                }}
+  const tools = (
+    <>
+      {(pdf || structuredCv) && (
+        <section className="panel-v2 design-switch">
+          <div className="pdf-tools">
+            <label>
+              CV design
+              <select
+                value={
+                  pdf?.active
+                    ? "original"
+                    : (layout?.template ?? design ?? "classic")
+                }
+                onChange={(e) => switchDesign(e.target.value)}
               >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/pdf"
-                  onChange={handleFileChange}
-                  hidden
-                />
-
-                <div className="upload-icon" aria-hidden="true">
-                  ▤
-                </div>
-
-                {selectedFile ? (
-                  <>
-                    <p className="upload-file-name">{selectedFile.name}</p>
-
-                    <p className="upload-helper">Click to replace</p>
-
-                    <button
-                      type="button"
-                      className="remove-file-button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        removeFile();
-                      }}
-                    >
-                      × Remove
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="upload-file-name">Upload your CV as a PDF</p>
-
-                    <p className="upload-helper">
-                      Click to browse or drag your file here
-                    </p>
-
-                    <p className="upload-limit">Maximum file size: 5 MB</p>
-                  </>
-                )}
-              </div>
-            ) : (
-              <textarea
-                className="large-textarea"
-                value={cvText}
-                onChange={(event) => {
-                  setCvText(event.target.value);
-                  resetResults();
-                }}
-                placeholder="Paste your CV text here..."
-                aria-label="CV text"
-              />
+                {pdf && <option value="original">Original CV</option>}
+                {CV_TEMPLATES.map((t) => (
+                  <option disabled={!structuredCv} key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {pdf && (
+              <>
+                <button disabled={!past.length} onClick={() => undo()}>
+                  Undo edit
+                </button>
+                <button disabled={!future.length} onClick={() => undo(true)}>
+                  Redo edit
+                </button>
+              </>
             )}
-          </section>
-
-          <section className="input-panel">
-            <div className="section-heading-row input-panel-header">
-              <h2>Job Description</h2>
-            </div>
-
-            <textarea
-              className="large-textarea"
-              value={jobDescription}
-              onChange={(event) => {
-                setJobDescription(event.target.value);
-                resetResults();
-              }}
-              placeholder="Paste the complete job description here..."
-              aria-label="Job description"
-            />
-          </section>
-        </div>
-
+          </div>
+          {pdf &&
+            (pdf.separate ? (
+              <p role="status">
+                Some text could not be matched across designs. Those edits stay
+                in their own design. Check both versions before exporting.
+              </p>
+            ) : (
+              <small>
+                Matching text carries across designs. Check the preview after
+                switching.
+              </small>
+            ))}
+        </section>
+      )}
+      {structuredCv && !pdf?.active && (
+        <div className="cv-editor-controls-slot" ref={setEditorControlsHost} />
+      )}
+      {!tailoringResult && (
         <button
           type="button"
-          className="analyse-button"
-          onClick={handleAnalyse}
-          disabled={isLoading}
+          className="ai-tailoring-button"
+          onClick={handleGenerateTailoring}
+          disabled={isTailoring}
         >
-          {isLoading ? (
+          {isTailoring ? (
             <>
               <span className="loading-spinner" aria-hidden="true" />
-              Analysing your application...
+              Tailoring your CV...
             </>
           ) : (
-            "Analyse Application"
+            "Tailor my CV with AI"
           )}
         </button>
-
-        {errorMessage && (
-          <p className="form-error" role="alert">
-            {errorMessage}
-          </p>
+      )}
+      <p className="tool-hint">
+        Rewrite your headline and summary using only information in your CV.
+      </p>
+      {canExport && (
+        <button
+          className="continue-export"
+          onClick={() => navigateTo("finish")}
+        >
+          Continue to export <span aria-hidden="true">→</span>
+        </button>
+      )}
+    </>
+  );
+  return (
+    <>
+      <Navigation>
+        {Library && (
+          <div className="site-actions">
+            <button
+              className="account-link"
+              onClick={() => setLibraryOpen(true)}
+            >
+              Saved CVs
+            </button>
+            {account}
+          </div>
         )}
-      </section>
+      </Navigation>
+      <main id="analyse" className="app-shell">
+        <section className="hero">
+          <h1>
+            Analyse. Refine. <span>Apply.</span>
+          </h1>
+          <p>
+            Compare your CV with a job description, get personalised suggestions
+            and refine it with AI, all in one place.
+          </p>
+          <ol className="steps" aria-label="Analysis progress">
+            {steps.map(({ label, target, available, complete }, index) => {
+              const current = index === currentStep;
+              const status = complete
+                ? "complete"
+                : current
+                  ? "current"
+                  : "pending";
+              return (
+                <li key={target} className={status}>
+                  <button
+                    disabled={!available}
+                    aria-current={current ? "step" : undefined}
+                    aria-label={label + ", " + status}
+                    onClick={() => navigateTo(target)}
+                  >
+                    <span className="step-marker" aria-hidden="true">
+                      {complete ? "✓" : "0" + (index + 1)}
+                    </span>
+                    <span>{label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <span className="journey-status" role="status">
+            {currentStep < 0
+              ? "All steps complete"
+              : "Step " +
+                (currentStep + 1) +
+                " of 3, " +
+                steps[currentStep].label}
+          </span>
+        </section>
+        {Library && (
+          <Library
+            owner={owner}
+            snapshot={snapshot}
+            onLoad={restore}
+            open={libraryOpen}
+            setOpen={setLibraryOpen}
+          />
+        )}
+        <section
+          className="workspace"
+          id="details"
+          aria-label="Add your details"
+          tabIndex={-1}
+        >
+          <div className="input-grid">
+            <section className="input-panel">
+              <div className="section-heading-row input-panel-header">
+                <h2>Your CV</h2>
 
-      {analysisResult && (
-        <section ref={resultsRef} className="results-section">
-          <div className="analysis-success">
-            <div className="analysis-success-icon" aria-hidden="true">
-              ✓
-            </div>
+                <div
+                  className="input-toggle"
+                  aria-label="Choose CV input method"
+                >
+                  <button
+                    type="button"
+                    className={cvInputMode === "text" ? "active" : ""}
+                    onClick={() => {
+                      if (cvInputMode === "text") return;
+                      generation.current++;
+                      setReading(false);
+                      setImported(undefined);
+                      setSelectedFile(null);
+                      setErrorMessage(null);
+                      setCvInputMode("text");
+                      invalidateAnalysis();
+                    }}
+                  >
+                    Paste Text
+                  </button>
 
-            <div>
-              <strong>Analysis complete</strong>
-
-              <p>
-                Your CV has been compared with the job description. Review your
-                results below.
-              </p>
-            </div>
-          </div>
-
-          <div className="score-grid">
-            <article className="score-card score-card-wide">
-              <div
-                className="score-circle"
-                style={
-                  {
-                    "--score": `${analysisResult.match_score * 3.6}deg`,
-                  } as React.CSSProperties
-                }
-              >
-                <div className="score-circle-inner">
-                  <span>{analysisResult.match_score}%</span>
+                  <button
+                    type="button"
+                    className={cvInputMode === "pdf" ? "active" : ""}
+                    onClick={() => {
+                      if (cvInputMode === "pdf") return;
+                      setCvInputMode("pdf");
+                      setErrorMessage(null);
+                      invalidateAnalysis();
+                    }}
+                  >
+                    Upload PDF
+                  </button>
                 </div>
               </div>
 
-              <p>Job Match</p>
+              {cvInputMode === "pdf" ? (
+                <>
+                  <div
+                    className={
+                      selectedFile ? "upload-area loaded" : "upload-area"
+                    }
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (e.dataTransfer.files[0])
+                        void loadFile(e.dataTransfer.files[0]);
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/pdf"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void loadFile(file);
+                        event.target.value = "";
+                      }}
+                      hidden
+                    />
 
-              <div
-                className="score-circle"
-                style={
-                  {
-                    "--score": `${analysisResult.ats_readiness_score * 3.6}deg`,
-                  } as React.CSSProperties
-                }
-              >
-                <div className="score-circle-inner">
-                  <span>{analysisResult.ats_readiness_score}%</span>
-                </div>
-              </div>
-
-              <p>ATS Ready</p>
-            </article>
-
-            <article className="metric-card">
-              <p>Matched Skills</p>
-
-              <strong>{analysisResult.matching_skills.length}</strong>
-            </article>
-
-            <article className="metric-card">
-              <p>Missing Skills</p>
-
-              <strong className="error-text">
-                {analysisResult.missing_skills.length}
-              </strong>
-            </article>
-          </div>
-
-          <section className="score-breakdown-card">
-            <div className="score-breakdown-header">
-              <div>
-                <p className="score-breakdown-eyebrow">Score Breakdown</p>
-
-                <h2>How your match score was calculated</h2>
-              </div>
-
-              <span className="score-breakdown-total">
-                {analysisResult.match_score}%
-              </span>
-            </div>
-
-            <div className="score-breakdown-list">
-              {[
-                {
-                  label: "Technical Skills",
-                  value: analysisResult.score_breakdown.technical_skills,
-                },
-                {
-                  label: "Experience Relevance",
-                  value: analysisResult.score_breakdown.experience_relevance,
-                },
-                {
-                  label: "Role Alignment",
-                  value: analysisResult.score_breakdown.role_alignment,
-                },
-                {
-                  label: "Education & Qualifications",
-                  value:
-                    analysisResult.score_breakdown.education_qualifications,
-                },
-                {
-                  label: "Location & Eligibility",
-                  value: analysisResult.score_breakdown.location_eligibility,
-                },
-              ].map(({ label, value }) => (
-                <div className="score-breakdown-row" key={label}>
-                  <div className="score-breakdown-row-top">
-                    <div>
-                      <strong>{label}</strong>
-
-                      <span>Weight {value.weight}%</span>
+                    <div className="upload-icon" aria-hidden="true">
+                      PDF
                     </div>
 
-                    <strong className="criterion-score">
-                      {value.score === null
-                        ? "Not enough information"
-                        : `${value.score}%`}
-                    </strong>
-                  </div>
+                    {selectedFile ? (
+                      <>
+                        <p className="upload-file-name">{selectedFile.name}</p>
 
-                  <div
-                    className={`criterion-progress ${
-                      value.score === null ? "unknown" : ""
-                    }`}
-                    aria-label={`${label} score`}
-                  >
-                    <div
-                      className="criterion-progress-fill"
-                      style={{
-                        width: `${value.score ?? 0}%`,
+                        <p className="upload-helper">{words(cvText)}</p>
+                        <span className="replace-label">Replace file</span>
+
+                        <button
+                          type="button"
+                          className="remove-file-button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            removeFile();
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="upload-file-name">
+                          Upload your CV as a PDF
+                        </p>
+
+                        <p className="upload-helper">
+                          Click to browse or drag your file here
+                        </p>
+
+                        <p className="upload-limit">Maximum file size: 5 MB</p>
+                      </>
+                    )}
+                  </div>
+                  {reading && <p role="status">Reading your PDF…</p>}
+                  {imported && (
+                    <>
+                      <p className="extract-ok">
+                        Text extracted. Check it before analysis.
+                      </p>
+                      <details className="extract-review">
+                        <summary>Review extracted text</summary>
+                        <label>
+                          <textarea
+                            aria-label="Review extracted text before analysis"
+                            className="large-textarea"
+                            value={cvText}
+                            onChange={(event) => {
+                              setCvText(event.target.value);
+                              invalidateAnalysis();
+                            }}
+                          />
+                        </label>
+                      </details>
+                    </>
+                  )}
+                </>
+              ) : (
+                <textarea
+                  className="large-textarea"
+                  value={cvText}
+                  onChange={(event) => {
+                    setCvText(event.target.value);
+                    invalidateAnalysis();
+                  }}
+                  placeholder="Paste your CV text here..."
+                  aria-label="CV text"
+                />
+              )}
+              {cvInputMode === "text" && (
+                <p className="word-count">{words(cvText)}</p>
+              )}
+            </section>
+
+            <section className="input-panel">
+              <div className="section-heading-row input-panel-header">
+                <h2>Job description</h2>
+              </div>
+
+              <textarea
+                className="large-textarea"
+                value={jobDescription}
+                onChange={(event) => {
+                  setJobDescription(event.target.value);
+                  invalidateAnalysis();
+                }}
+                placeholder="Paste the complete job description here..."
+                aria-label="Job description"
+              />
+              <p className="word-count">{words(jobDescription)}</p>
+            </section>
+          </div>
+
+          <button
+            type="button"
+            className="analyse-button"
+            onClick={handleAnalyse}
+            disabled={isLoading || reading}
+          >
+            {isLoading ? (
+              <>
+                <span className="loading-spinner" aria-hidden="true" />
+                Analysing your application...
+              </>
+            ) : (
+              "Analyse my CV"
+            )}
+          </button>
+
+          <Allowance />
+          {errorMessage && (
+            <p className="form-error" role="alert">
+              {errorMessage}
+            </p>
+          )}
+        </section>
+
+        {analysisResult && (
+          <section
+            ref={resultsRef}
+            className="results-section"
+            id="review"
+            aria-label="Review & refine"
+            tabIndex={-1}
+          >
+            <AnalysisReport
+              result={analysisResult}
+              onRun={() => {
+                if (
+                  window.confirm(
+                    "Re-run analysis from the inputs above? This will replace your current edits.",
+                  )
+                )
+                  void handleAnalyse();
+              }}
+            />
+            <section id="tailor">
+              <h2>Tailor your CV</h2>
+              <p className="tailor-intro">
+                Review suggestions alongside your CV. AI changes are applied
+                only when you accept them.
+              </p>
+              {pdfError && (
+                <p role="status">Original layout unavailable. {pdfError}</p>
+              )}
+
+              <div className="tailor-grid">
+                {!pdf?.active && <aside className="tools">{tools}</aside>}
+                {pdf?.active ? (
+                  <OriginalEditor
+                    tools={tools}
+                    key={version}
+                    pdf={pdf}
+                    onReady={setReadyPdf}
+                    exportHost={exportHost}
+                    onExport={markExported}
+                    job={jobDescription}
+                    onApply={(block, value) =>
+                      commit(editBlock(pdf, structuredCv, block, value))
+                    }
+                  />
+                ) : structuredCv ? (
+                  <div className="cv-conversation-workspace" key={version}>
+                    <CvPreview
+                      exportHost={exportHost}
+                      onExport={markExported}
+                      initialTemplate={design}
+                      initialLayout={layout}
+                      onLayout={setLayout}
+                      cv={structuredCv}
+                      onCvChange={changeCv}
+                      controlsHost={editorControlsHost}
+                      onRewriteBullet={async ({ bullet, cvContext }) => {
+                        const result = await rewriteBullet({
+                          bullet,
+                          cvContext,
+                          jobDescription,
+                        });
+
+                        return result.rewrittenBullet;
                       }}
                     />
                   </div>
-                </div>
-              ))}
-            </div>
-          </section>
+                ) : (
+                  <section
+                    className="cv-preview-empty"
+                    role={parserMessageIsError ? "alert" : "status"}
+                  >
+                    <h2>Structured CV preview unavailable</h2>
 
-          {cvInputMode === "text" && (
-            <section className="ai-tailoring-card">
-              <div className="ai-tailoring-header">
+                    <p>
+                      {parserMessage ??
+                        "No editable CV preview is available for this analysis."}
+                    </p>
+                  </section>
+                )}
+
+                <aside className="tips">
+                  {tailoringError && (
+                    <p className="form-error" role="alert">
+                      {tailoringError}
+                    </p>
+                  )}
+
+                  {tailoringResult && (
+                    <div className="ai-suggestions">
+                      <article className="ai-suggestion-card">
+                        <div className="ai-suggestion-title">
+                          <div>
+                            <span>Suggested headline</span>
+
+                            <h3>{tailoringResult.headline}</h3>
+                          </div>
+
+                          {useSuggestedHeadline && (
+                            <span className="accepted-badge">✓ Accepted</span>
+                          )}
+                        </div>
+
+                        <div className="ai-suggestion-actions">
+                          <button
+                            type="button"
+                            className={
+                              useSuggestedHeadline
+                                ? "suggestion-button secondary"
+                                : "suggestion-button"
+                            }
+                            onClick={useTailoredHeadline}
+                          >
+                            Use suggestion
+                          </button>
+
+                          <button
+                            type="button"
+                            className="suggestion-button secondary"
+                            onClick={keepOriginalHeadline}
+                          >
+                            Keep original
+                          </button>
+                        </div>
+                      </article>
+
+                      <article className="ai-suggestion-card">
+                        <div className="ai-suggestion-title">
+                          <div>
+                            <span>Suggested professional summary</span>
+
+                            <p className="suggested-summary">
+                              {tailoringResult.summary}
+                            </p>
+                          </div>
+
+                          {useSuggestedSummary && (
+                            <span className="accepted-badge">✓ Accepted</span>
+                          )}
+                        </div>
+
+                        <div className="ai-suggestion-actions">
+                          <button
+                            type="button"
+                            className={
+                              useSuggestedSummary
+                                ? "suggestion-button secondary"
+                                : "suggestion-button"
+                            }
+                            onClick={useTailoredSummary}
+                          >
+                            Use suggestion
+                          </button>
+
+                          <button
+                            type="button"
+                            className="suggestion-button secondary"
+                            onClick={keepOriginalSummary}
+                          >
+                            Keep original
+                          </button>
+                        </div>
+                      </article>
+
+                      <button
+                        type="button"
+                        className="regenerate-button"
+                        onClick={handleGenerateTailoring}
+                        disabled={isTailoring}
+                      >
+                        {isTailoring
+                          ? "Regenerating..."
+                          : "↻ Generate another version"}
+                      </button>
+                    </div>
+                  )}
+                  <Suggestions result={analysisResult} />
+                  {structuredCv && !pdf?.active && (
+                    <CvConversation
+                      cv={structuredCv}
+                      jobDescription={jobDescription}
+                      onCvChange={changeCv}
+                      key={version}
+                    />
+                  )}
+                </aside>
+              </div>
+            </section>
+            {(structuredCv || pdf) && (
+              <ScoreReview
+                key={reviewKey}
+                original={analysisResult}
+                jobDescription={jobDescription}
+                disabled={pdf?.active && readyPdf !== pdf}
+                readPreview={() =>
+                  pdf?.active
+                    ? content(pdf)
+                    : Array.from(
+                        resultsRef.current?.querySelectorAll<HTMLElement>(
+                          ".cv-preview-content",
+                        ) ?? [],
+                      )
+                        .map((el) => el.innerText ?? el.textContent ?? "")
+                        .join("\n")
+                }
+                onScore={(score) => setLastScore({ key: reviewKey, score })}
+              />
+            )}
+            {canExport && (
+              <section
+                id="finish"
+                className="finish-panel"
+                aria-labelledby="finish-title"
+                tabIndex={-1}
+              >
                 <div>
-                  <h2>Tailor your CV for this role</h2>
-
-                  <p className="ai-tailoring-description">
-                    Generate a job-specific headline and professional summary
-                    using only information already present in your CV.
+                  <h2 id="finish-title">Export CV</h2>
+                  <p>
+                    Your edits are temporary. Export your PDF before refreshing
+                    or leaving this page.
                   </p>
                 </div>
-
-                {!tailoringResult && (
-                  <button
-                    type="button"
-                    className="ai-tailoring-button"
-                    onClick={handleGenerateTailoring}
-                    disabled={isTailoring}
-                  >
-                    {isTailoring ? (
-                      <>
-                        <span className="loading-spinner" aria-hidden="true" />
-                        Tailoring your CV...
-                      </>
-                    ) : (
-                      "Tailor my CV with AI"
-                    )}
-                  </button>
-                )}
-              </div>
-
-              {tailoringError && (
-                <p className="form-error" role="alert">
-                  {tailoringError}
-                </p>
-              )}
-
-              {tailoringResult && (
-                <div className="ai-suggestions">
-                  <article className="ai-suggestion-card">
-                    <div className="ai-suggestion-title">
-                      <div>
-                        <span>Suggested headline</span>
-
-                        <h3>{tailoringResult.headline}</h3>
-                      </div>
-
-                      {useSuggestedHeadline && (
-                        <span className="accepted-badge">✓ Accepted</span>
-                      )}
-                    </div>
-
-                    <div className="ai-suggestion-actions">
-                      <button
-                        type="button"
-                        className={
-                          useSuggestedHeadline
-                            ? "suggestion-button secondary"
-                            : "suggestion-button"
-                        }
-                        onClick={useTailoredHeadline}
-                      >
-                        Use suggestion
-                      </button>
-
-                      <button
-                        type="button"
-                        className="suggestion-button secondary"
-                        onClick={keepOriginalHeadline}
-                      >
-                        Keep original
-                      </button>
-                    </div>
-                  </article>
-
-                  <article className="ai-suggestion-card">
-                    <div className="ai-suggestion-title">
-                      <div>
-                        <span>Suggested professional summary</span>
-
-                        <p className="suggested-summary">
-                          {tailoringResult.summary}
-                        </p>
-                      </div>
-
-                      {useSuggestedSummary && (
-                        <span className="accepted-badge">✓ Accepted</span>
-                      )}
-                    </div>
-
-                    <div className="ai-suggestion-actions">
-                      <button
-                        type="button"
-                        className={
-                          useSuggestedSummary
-                            ? "suggestion-button secondary"
-                            : "suggestion-button"
-                        }
-                        onClick={useTailoredSummary}
-                      >
-                        Use suggestion
-                      </button>
-
-                      <button
-                        type="button"
-                        className="suggestion-button secondary"
-                        onClick={keepOriginalSummary}
-                      >
-                        Keep original
-                      </button>
-                    </div>
-                  </article>
-
-                  <button
-                    type="button"
-                    className="regenerate-button"
-                    onClick={handleGenerateTailoring}
-                    disabled={isTailoring}
-                  >
-                    {isTailoring
-                      ? "Regenerating..."
-                      : "↻ Generate another version"}
-                  </button>
+                <div className="finish-actions">
+                  <div ref={setExportHost} />
                 </div>
-              )}
-            </section>
-          )}
-
-          {structuredCv ? (
-            <div className="cv-conversation-workspace">
-              <CvConversation
-                cv={structuredCv}
-                jobDescription={jobDescription}
-                onCvChange={setStructuredCv}
-                onControlsHostChange={setEditorControlsHost}
-              />
-              <CvPreview
-                cv={structuredCv}
-                onCvChange={setStructuredCv}
-                controlsHost={editorControlsHost}
-                onRewriteBullet={async ({ bullet, cvContext }) => {
-                  const result = await rewriteBullet({
-                    bullet,
-                    cvContext,
-                    jobDescription,
-                  });
-
-                  return result.rewrittenBullet;
-                }}
-              />
-            </div>
-          ) : (
-            <section
-              className="cv-preview-empty"
-              role={parserMessageIsError ? "alert" : "status"}
-            >
-              <h2>Structured CV preview unavailable</h2>
-
-              <p>
-                {parserMessage ??
-                  "No editable CV preview is available for this analysis."}
-              </p>
-            </section>
-          )}
-          <div className="result-panels">
-            <details open>
-              <summary>
-                <span>Matching Skills</span>
-
-                <small>{analysisResult.matching_skills.length}</small>
-              </summary>
-
-              <div className="panel-content tag-list">
-                {analysisResult.matching_skills.length > 0 ? (
-                  analysisResult.matching_skills.map((skill) => (
-                    <span className="skill-tag" key={skill}>
-                      {skill}
-                    </span>
-                  ))
-                ) : (
-                  <p>No matching skills detected.</p>
-                )}
-              </div>
-            </details>
-
-            <details open>
-              <summary>
-                <span>Missing Skills</span>
-
-                <small>{analysisResult.missing_skills.length}</small>
-              </summary>
-
-              <div className="panel-content tag-list">
-                {analysisResult.missing_skills.length > 0 ? (
-                  analysisResult.missing_skills.map((skill) => (
-                    <span className="skill-tag missing" key={skill}>
-                      {skill}
-                    </span>
-                  ))
-                ) : (
-                  <p>No missing skills detected. Great coverage!</p>
-                )}
-              </div>
-            </details>
-
-            <details>
-              <summary>
-                <span>Vague Phrases</span>
-
-                <small>{analysisResult.vague_phrases.length}</small>
-              </summary>
-
-              <div className="panel-content">
-                {analysisResult.vague_phrases.length > 0 ? (
-                  <ul className="issue-list">
-                    {analysisResult.vague_phrases.map((phrase) => (
-                      <li key={phrase}>{phrase}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No vague phrases detected.</p>
-                )}
-              </div>
-            </details>
-
-            <details>
-              <summary>
-                <span>Repeated Words</span>
-
-                <small>
-                  {Object.keys(analysisResult.repeated_words).length}
-                </small>
-              </summary>
-
-              <div className="panel-content">
-                {Object.keys(analysisResult.repeated_words).length > 0 ? (
-                  <ul className="issue-list">
-                    {Object.entries(analysisResult.repeated_words).map(
-                      ([word, count]) => (
-                        <li key={word}>
-                          {word}: {count} times
-                        </li>
-                      ),
-                    )}
-                  </ul>
-                ) : (
-                  <p>No problematic repetitions detected.</p>
-                )}
-              </div>
-            </details>
-
-            <details>
-              <summary>
-                <span>Bullet Issues</span>
-
-                <small>{analysisResult.bullet_issues.length}</small>
-              </summary>
-
-              <div className="panel-content">
-                {analysisResult.bullet_issues.length > 0 ? (
-                  <div className="issue-group">
-                    {analysisResult.bullet_issues.map((item) => (
-                      <article className="issue-card" key={item.bullet}>
-                        <strong>{item.bullet}</strong>
-
-                        <ul className="issue-list">
-                          {item.issues.map((issue) => (
-                            <li key={issue}>{issue}</li>
-                          ))}
-                        </ul>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <p>No bullet issues detected.</p>
-                )}
-              </div>
-            </details>
-
-            <details>
-              <summary>
-                <span>ATS Issues</span>
-
-                <small>{analysisResult.ats_issues.length}</small>
-              </summary>
-
-              <div className="panel-content">
-                {analysisResult.ats_issues.length > 0 ? (
-                  <div className="issue-group">
-                    {analysisResult.ats_issues.map((issue, index) => (
-                      <article
-                        className={`issue-card severity-${issue.severity}`}
-                        key={`${issue.category}-${index}`}
-                      >
-                        <strong>{issue.category}</strong>
-
-                        <p>{issue.message}</p>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <p>No ATS issues detected.</p>
-                )}
-              </div>
-            </details>
-
-            <details>
-              <summary>
-                <span>Passed Checks</span>
-
-                <small>{analysisResult.ats_passed_checks.length}</small>
-              </summary>
-
-              <div className="panel-content">
-                {analysisResult.ats_passed_checks.length > 0 ? (
-                  <ul className="issue-list passed-list">
-                    {analysisResult.ats_passed_checks.map((check) => (
-                      <li key={check}>{check}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No passed checks returned.</p>
-                )}
-              </div>
-            </details>
-          </div>
-        </section>
-      )}
-    </main>
+              </section>
+            )}
+          </section>
+        )}
+      </main>
+    </>
   );
 }
-
 export default App;
