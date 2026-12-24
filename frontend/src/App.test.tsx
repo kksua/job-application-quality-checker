@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { reviewCvText } from "./api/review";
 import { CvConversation } from "./CvConversation";
 import App from "./App";
-import { CvPreview } from "./CvPreview";
+import { CvPreview, type Layout } from "./CvPreview";
 import { paginateCvSections } from "./cvPagination";
 import { analysePdfApplication, analyseTextApplication } from "./api/analysis";
 import { importPdf, parseCv } from "./api/cv";
@@ -310,74 +310,149 @@ describe("App", () => {
     ]);
   });
 
-  test("tabs, typography and section columns support undo and redo",async()=>{
-    const user=userEvent.setup();
-    const host=document.createElement("div");document.body.append(host);
-    const onLayout=vi.fn();
-    render(<CvPreview controlsHost={host} cv={successfulStructuredCv} onCvChange={vi.fn()} onLayout={onLayout}/>);
+  describe("CV design controls", () => {
+    const fixtures: { unmount: () => void; host: HTMLElement }[] = [];
 
-    const tools=within(host);
-    await user.click(tools.getByRole("tab",{name:"Layout"}));
-    expect(tools.queryByRole("spinbutton",{name:"Body size"})).toBeNull();
-    expect(tools.queryByRole("spinbutton",{name:"Sidebar width"})).toBeNull();
-    await user.click(tools.getByRole("button",{name:"Profile"}));
-    await user.selectOptions(tools.getByRole("combobox",{name:"Section column"}),"sidebar");
-    await user.click(tools.getByRole("button",{name:/Back to sections/}));
-    expect(tools.getByRole("spinbutton",{name:"Sidebar width"})).toBeVisible();
-    expect(tools.queryByText(/Drag sections to reorder/)).toBeNull();
-    expect(tools.queryByLabelText("Move Profile up")).toBeNull();
-    const preview=screen.getByRole("region",{name:/cv preview/i});
-    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","sidebar");
-    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
-    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","main");
-    expect(tools.queryByRole("spinbutton",{name:"Sidebar width"})).toBeNull();
-    await user.click(tools.getByRole("button",{name:"Redo last CV edit"}));
-    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","sidebar");
-    fireEvent.change(tools.getByRole("spinbutton",{name:"Sidebar width"}),{target:{value:"36"}});
-    await user.click(tools.getByRole("tab",{name:"Typography"}));
-    fireEvent.change(tools.getByRole("spinbutton",{name:"Body size"}),{target:{value:"11"}});
-    fireEvent.change(tools.getByRole("spinbutton",{name:"Heading size"}),{target:{value:"14"}});
-    await user.selectOptions(tools.getByRole("combobox",{name:"Font family"}),"Verdana");
-    const page=preview.querySelector(".cv-preview-page") as HTMLElement;
-    expect(page.style.getPropertyValue("--cv-body-size")).toBe("11pt");
-    expect(page.style.getPropertyValue("--cv-heading-size")).toBe("14pt");
-    expect(page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
-    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
-    expect(page.style.getPropertyValue("--cv-font-family")).toBe("Arial");
-    await user.click(tools.getByRole("button",{name:"Redo last CV edit"}));
-    expect(page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
-    expect(onLayout.mock.lastCall?.[0]).toMatchObject({bodyFontSize:11,headingFontSize:14,fontFamily:"Verdana"});
-    await user.click(tools.getByRole("button",{name:"03/2022"}));
-    expect(onLayout.mock.lastCall?.[0].dateFormat).toBe("numeric");
-    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
-    expect(tools.getByRole("button",{name:"March 2022"})).toHaveAttribute("aria-pressed","true");
-    await user.click(tools.getByRole("button",{name:"Redo last CV edit"}));
-    expect(tools.getByRole("button",{name:"03/2022"})).toHaveAttribute("aria-pressed","true");
-    const stored=onLayout.mock.lastCall![0];
-    await user.click(tools.getByRole("tab",{name:"Templates"}));
-    await user.click(tools.getByRole("button",{name:"Modern"}));
-    expect(preview.querySelector(".cv-preview-pages")).toHaveAttribute("data-template","modern");
-    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
-    expect(preview.querySelector(".cv-preview-pages")).toHaveAttribute("data-template","classic");
-    await user.click(tools.getByRole("tab",{name:"Typography"}));
-    fireEvent.change(tools.getByRole("spinbutton",{name:"Heading size"}),{target:{value:"15"}});
-    expect(tools.getByRole("button",{name:"Redo last CV edit"})).toBeDisabled();
-    await user.click(tools.getByRole("tab",{name:"Layout"}));
-    const profile=tools.getByRole("button",{name:"Profile"}).closest(".cv-section-control")!;
-    const transfer={effectAllowed:"",setData:vi.fn()};
-    fireEvent.dragStart(profile,{dataTransfer:transfer});
-    fireEvent.drop(tools.getByLabelText("Main sections"),{dataTransfer:transfer});
-    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","main");
-    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
-    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","sidebar");
-    const savedHost=document.createElement("div");document.body.append(savedHost);
-    const savedView=render(<CvPreview controlsHost={savedHost} cv={successfulStructuredCv} initialLayout={stored} onCvChange={vi.fn()}/>);
-    const savedPage=savedView.container.querySelector(".cv-preview-page") as HTMLElement;
-    expect(savedPage.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
-    expect(savedPage.style.getPropertyValue("--cv-heading-size")).toBe("14pt");
-    expect(savedPage.style.getPropertyValue("--cv-body-size")).toBe("11pt");
-    savedView.unmount();savedHost.remove();
-    host.remove();
+    afterEach(() => {
+      for (const { unmount, host } of fixtures.splice(0)) {
+        unmount();
+        host.remove();
+      }
+    });
+
+    function renderEditor(initialLayout?: Layout) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const onLayout = vi.fn<(layout: Layout) => void>();
+      const view = render(
+        <CvPreview
+          controlsHost={host}
+          cv={successfulStructuredCv}
+          initialLayout={initialLayout}
+          onCvChange={vi.fn()}
+          onLayout={onLayout}
+        />,
+      );
+      fixtures.push({ unmount: view.unmount, host });
+      const preview = within(view.container).getByRole("region", {
+        name: /cv preview/i,
+      });
+      const page = preview.querySelector<HTMLElement>(".cv-preview-page")!;
+      return { tools: within(host), preview, page, onLayout };
+    }
+
+    test("section columns and drag moves support undo, redo and restoration", async () => {
+      const user = userEvent.setup();
+      const { tools, preview, onLayout } = renderEditor();
+      const profilePlacement = () =>
+        preview.querySelector('[data-section="profile"]');
+
+      await user.click(tools.getByRole("tab", { name: "Layout" }));
+      expect(tools.queryByRole("spinbutton", { name: "Body size" })).toBeNull();
+      expect(tools.queryByRole("spinbutton", { name: "Sidebar width" })).toBeNull();
+      await user.click(tools.getByRole("button", { name: "Profile" }));
+      await user.selectOptions(
+        tools.getByRole("combobox", { name: "Section column" }),
+        "sidebar",
+      );
+      await user.click(tools.getByRole("button", { name: /Back to sections/ }));
+      expect(tools.getByRole("spinbutton", { name: "Sidebar width" })).toBeVisible();
+      expect(tools.queryByText(/Drag sections to reorder/)).toBeNull();
+      expect(tools.queryByLabelText("Move Profile up")).toBeNull();
+      expect(profilePlacement()).toHaveAttribute("data-placement", "sidebar");
+
+      await user.click(tools.getByRole("button", { name: "Undo last CV edit" }));
+      expect(profilePlacement()).toHaveAttribute("data-placement", "main");
+      expect(tools.queryByRole("spinbutton", { name: "Sidebar width" })).toBeNull();
+      await user.click(tools.getByRole("button", { name: "Redo last CV edit" }));
+      expect(profilePlacement()).toHaveAttribute("data-placement", "sidebar");
+      fireEvent.change(tools.getByRole("spinbutton", { name: "Sidebar width" }), {
+        target: { value: "36" },
+      });
+      const stored = onLayout.mock.lastCall![0];
+      expect(stored.sidebarWidth).toBe(36);
+
+      const profile = tools.getByRole("button", { name: "Profile" })
+        .closest(".cv-section-control")!;
+      const transfer = { effectAllowed: "", setData: vi.fn() };
+      fireEvent.dragStart(profile, { dataTransfer: transfer });
+      fireEvent.drop(tools.getByLabelText("Main sections"), { dataTransfer: transfer });
+      expect(profilePlacement()).toHaveAttribute("data-placement", "main");
+      await user.click(tools.getByRole("button", { name: "Undo last CV edit" }));
+      expect(profilePlacement()).toHaveAttribute("data-placement", "sidebar");
+
+      const saved = renderEditor(stored);
+      expect(saved.preview.querySelector('[data-section="profile"]'))
+        .toHaveAttribute("data-placement", "sidebar");
+      expect(saved.onLayout.mock.lastCall![0].sidebarWidth).toBe(36);
+    });
+
+    test("typography supports undo, redo and restoring a saved layout", async () => {
+      const user = userEvent.setup();
+      const { tools, page, onLayout } = renderEditor();
+      expect(tools.getByRole("tab", { name: "Typography" }))
+        .toHaveAttribute("aria-selected", "true");
+      fireEvent.change(tools.getByRole("spinbutton", { name: "Body size" }), {
+        target: { value: "11" },
+      });
+      fireEvent.change(tools.getByRole("spinbutton", { name: "Heading size" }), {
+        target: { value: "14" },
+      });
+      await user.selectOptions(
+        tools.getByRole("combobox", { name: "Font family" }),
+        "Verdana",
+      );
+      expect(page.style.getPropertyValue("--cv-body-size")).toBe("11pt");
+      expect(page.style.getPropertyValue("--cv-heading-size")).toBe("14pt");
+      expect(page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
+      await user.click(tools.getByRole("button", { name: "Undo last CV edit" }));
+      expect(page.style.getPropertyValue("--cv-font-family")).toBe("Arial");
+      await user.click(tools.getByRole("button", { name: "Redo last CV edit" }));
+      expect(page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
+      expect(onLayout.mock.lastCall![0]).toMatchObject({
+        bodyFontSize: 11, headingFontSize: 14, fontFamily: "Verdana",
+      });
+
+      const saved = renderEditor(onLayout.mock.lastCall![0]);
+      expect(saved.page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
+      expect(saved.page.style.getPropertyValue("--cv-heading-size")).toBe("14pt");
+      expect(saved.page.style.getPropertyValue("--cv-body-size")).toBe("11pt");
+    });
+
+    test("date format changes support undo and redo", async () => {
+      const user = userEvent.setup();
+      const { tools, onLayout } = renderEditor();
+      await user.click(tools.getByRole("button", { name: "03/2022" }));
+      expect(onLayout.mock.lastCall![0].dateFormat).toBe("numeric");
+      await user.click(tools.getByRole("button", { name: "Undo last CV edit" }));
+      expect(tools.getByRole("button", { name: "March 2022" }))
+        .toHaveAttribute("aria-pressed", "true");
+      await user.click(tools.getByRole("button", { name: "Redo last CV edit" }));
+      expect(tools.getByRole("button", { name: "03/2022" }))
+        .toHaveAttribute("aria-pressed", "true");
+    });
+
+    test("template undo restores typography and new edits clear redo history", async () => {
+      const user = userEvent.setup();
+      const { tools, preview, page } = renderEditor();
+      await user.selectOptions(
+        tools.getByRole("combobox", { name: "Font family" }),
+        "Verdana",
+      );
+      await user.click(tools.getByRole("tab", { name: "Templates" }));
+      await user.click(tools.getByRole("button", { name: "Modern" }));
+      expect(preview.querySelector(".cv-preview-pages"))
+        .toHaveAttribute("data-template", "modern");
+      await user.click(tools.getByRole("button", { name: "Undo last CV edit" }));
+      expect(preview.querySelector(".cv-preview-pages"))
+        .toHaveAttribute("data-template", "classic");
+      expect(page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
+      await user.click(tools.getByRole("tab", { name: "Typography" }));
+      fireEvent.change(tools.getByRole("spinbutton", { name: "Heading size" }), {
+        target: { value: "15" },
+      });
+      expect(tools.getByRole("button", { name: "Redo last CV edit" })).toBeDisabled();
+    });
   });
 
   test("formats, renames, deletes, and undoes section edits", async () => {
