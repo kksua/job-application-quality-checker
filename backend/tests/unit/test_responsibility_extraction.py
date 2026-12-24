@@ -214,9 +214,11 @@ def test_wrapped_jd_paragraphs_and_bullets_preserve_the_same_tasks():
     wrapped = job.replace("with engineers", "with\nengineers").replace(
         "using TypeScript", "using\nTypeScript"
     )
+
     def tasks(text):
         return [
             (item.action, item.skills, item.topics, item.audiences)
             for item in job_tasks(text)
         ]
+
     assert tasks(job) == tasks(wrapped)
