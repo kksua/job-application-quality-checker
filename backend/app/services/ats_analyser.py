@@ -1,5 +1,8 @@
 import re
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
+
+from app.services.cv_parser import extract_phone
+from app.services.text_units import segment_cv_text
 
 Severity = Literal["low", "medium", "high"]
 
@@ -8,6 +11,7 @@ class AtsIssue(TypedDict):
     category: str
     severity: Severity
     message: str
+    passages: NotRequired[list[str]]
 
 
 STANDARD_SECTIONS = {
@@ -43,8 +47,7 @@ def has_email(text: str) -> bool:
 
 
 def has_phone_number(text: str) -> bool:
-    pattern = r"(?<!\d)(?:\+?\d[\d\s().-]{7,}\d)(?!\d)"
-    return re.search(pattern, text) is not None
+    return extract_phone(text.splitlines()) is not None
 
 
 def find_detected_sections(text: str) -> set[str]:
@@ -61,31 +64,23 @@ def find_long_paragraphs(
     text: str,
     maximum_words: int = 80,
 ) -> list[str]:
-    paragraphs = [
-        paragraph.strip()
-        for paragraph in re.split(r"\n\s*\n", text)
-        if paragraph.strip()
-    ]
-
     return [
-        paragraph for paragraph in paragraphs if len(paragraph.split()) > maximum_words
+        unit.text
+        for unit in segment_cv_text(text)
+        if unit.kind == "paragraph" and len(unit.text.split()) > maximum_words
     ]
 
 
 def calculate_ats_readiness(
     *,
     email_present: bool,
-    phone_present: bool,
     detected_sections: set[str],
     long_paragraph_count: int,
 ) -> int:
     score = 0
 
     if email_present:
-        score += 15
-
-    if phone_present:
-        score += 10
+        score += 25
 
     section_score = round(len(detected_sections) / len(STANDARD_SECTIONS) * 45)
     score += section_score
@@ -102,7 +97,6 @@ def analyse_ats_readiness(
     cv_text: str,
 ) -> tuple[int, list[AtsIssue], list[str]]:
     email_present = has_email(cv_text)
-    phone_present = has_phone_number(cv_text)
     detected_sections = find_detected_sections(cv_text)
     long_paragraphs = find_long_paragraphs(cv_text)
 
@@ -117,17 +111,6 @@ def analyse_ats_readiness(
                 "category": "contact",
                 "severity": "high",
                 "message": "No email address was detected.",
-            }
-        )
-
-    if phone_present:
-        passed_checks.append("Phone number detected")
-    else:
-        issues.append(
-            {
-                "category": "contact",
-                "severity": "medium",
-                "message": "No phone number was detected.",
             }
         )
 
@@ -149,6 +132,7 @@ def analyse_ats_readiness(
         issues.append(
             {
                 "category": "readability",
+                "passages": long_paragraphs,
                 "severity": "medium",
                 "message": (
                     f"{len(long_paragraphs)} paragraph(s) contain more than 80 words."
@@ -160,7 +144,6 @@ def analyse_ats_readiness(
 
     score = calculate_ats_readiness(
         email_present=email_present,
-        phone_present=phone_present,
         detected_sections=detected_sections,
         long_paragraph_count=len(long_paragraphs),
     )

@@ -1,28 +1,7 @@
-.account-nav,
-.account-loading {
-  background: #eeebf6;
-  color: #201b41;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 20px clamp(16px, 5vw, 84px);
-}
-.account-loading {
-  min-height: 100vh;
-  justify-content: center;
-}
 .account-brand {
-  font:
-    bold 1.65rem Georgia,
-    serif;
-  letter-spacing: -0.05em;
-  color: #493b98;
-  margin-right: auto;
+  font: bold 1rem var(--mono);
+  color: var(--primary);
 }
-.account-nav + .app-shell .hero {
-  padding-top: clamp(28px, 5vw, 72px);
-}
-.account-nav button,
 .account-dialog button {
   cursor: pointer;
   font-weight: 650;
@@ -31,13 +10,13 @@
 .account-submit,
 .google-login {
   padding: 12px 22px;
-  border-radius: 28px;
-  background: #5e50b7;
+  border-radius: 4px;
+  background: var(--primary);
   color: white;
 }
 .account-link,
 .account-close {
-  color: #5244a2;
+  color: var(--primary);
   background: none;
   padding: 8px 0;
 }
@@ -45,15 +24,15 @@
   text-decoration: underline;
 }
 .account-submit:hover {
-  background: #473991;
+  background: var(--text);
 }
 .account-dialog {
   box-sizing: border-box;
   width: min(445px, 94vw);
   max-height: 92dvh;
   border: none;
-  border-radius: 24px;
-  color: #221c3c;
+  border-radius: 6px;
+  color: var(--text);
   background: #fff;
   padding: clamp(20px, 5vw, 34px);
   box-shadow: 0 24px 80px #201a4833;
@@ -72,22 +51,20 @@
   line-height: 1;
 }
 .account-dialog h2 {
-  font:
-    normal 2.15rem/1.1 Georgia,
-    serif;
+  font: 750 1.625rem/1.1 var(--display);
   letter-spacing: -0.04em;
   margin: 20px 0 12px;
 }
 .account-dialog p {
-  font-size: 0.94rem;
+  font-size: 0.875rem;
   line-height: 1.5;
-  color: #51496e;
+  color: var(--muted);
 }
 .account-dialog .account-hint {
   font-size: 0.82rem;
-  background: #f6f4fd;
+  background: var(--soft);
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 4px;
 }
 .account-dialog label {
   display: grid;
@@ -98,12 +75,45 @@
 }
 .account-dialog input {
   width: 100%;
-  border: 1px solid #c8c3de;
+  border: 1px solid var(--border);
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 4px;
   font-size: 1rem;
   font-weight: 400;
-  color: #221c3c;
+  color: var(--text);
+}
+.password-field {
+  position: relative;
+  margin-top: 6px;
+}
+.account-dialog .password-field input {
+  display: block;
+  box-sizing: border-box;
+  padding-right: 48px;
+}
+.account-dialog .password-toggle {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  color: var(--muted);
+}
+.account-dialog .password-toggle:is(:hover, :focus-visible) {
+  background: var(--soft);
+  color: var(--primary);
+}
+#password-feedback {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+#password-feedback.password-met {
+  color: var(--good);
 }
 .account-dialog .account-submit,
 .google-login {
@@ -112,33 +122,34 @@
 }
 .google-login {
   background: white;
-  color: #352b64;
-  border: 1px solid #c8c3de;
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 .google-login:hover {
-  background: #f6f4fd;
+  background: var(--soft);
 }
 .account-or {
   text-align: center;
   font-size: 0.84rem;
   margin-block: 10px;
-  color: #6b6289;
+  color: var(--muted);
 }
 .account-dialog [role="alert"] {
   color: #a33060;
 }
 .account-dialog [role="status"] {
-  color: #41337e;
+  color: var(--primary);
 }
 .account-dialog button:disabled {
   opacity: 0.55;
-  cursor: wait;
+  cursor: not-allowed;
 }
-@media (max-width: 440px) {
-  .account-nav {
-    gap: 12px;
+@media (max-width: 380px) {
+  .site-inner .site-actions {
+    gap: 8px;
+    font-size: 13px;
   }
-  .account-nav .account-submit {
-    padding: 10px 15px;
+  .site-inner .site-actions .account-submit {
+    padding-inline: 10px;
   }
 }

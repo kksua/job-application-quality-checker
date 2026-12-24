@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { analyseTextApplication } from "./api/analysis";
 import { getUsage } from "./api/usage";
 import type { AnalysisResponse } from "./types/analysis";
@@ -6,19 +6,22 @@ import type { AnalysisResponse } from "./types/analysis";
 export function Allowance() {
   const [usage, setUsage] = useState<Awaited<ReturnType<typeof getUsage>>>();
   useEffect(() => {
-    let active = true;
-    const refresh = () =>
-      getUsage()
+    let revision = 0;
+    const refresh = () => {
+      const id = ++revision;
+      return getUsage()
         .then((data) => {
-          if (active) setUsage(data);
+          if (id === revision) setUsage(data);
         })
         .catch(() => {
-          if (active) setUsage({ available: false, remaining: 0, limit: 0 });
+          if (id === revision)
+            setUsage({ available: false, remaining: 0, limit: 0 });
         });
+    };
     void refresh();
     window.addEventListener("ai-usage", refresh);
     return () => {
-      active = false;
+      revision++;
       window.removeEventListener("ai-usage", refresh);
     };
   }, []);
@@ -37,19 +40,31 @@ export function ScoreReview({
   original,
   jobDescription,
   readPreview,
+  savedScore,
   onScore,
+  onReanalyse,
   disabled,
 }: {
   original: AnalysisResponse;
   jobDescription: string;
   readPreview: () => string;
+  savedScore?: number;
   onScore: (score: number) => void;
+  onReanalyse?: (result: AnalysisResponse) => void;
   disabled?: boolean;
 }) {
   const [result, setResult] = useState<AnalysisResponse>();
+  const [open, setOpen] = useState(false);
+  const comparisonId = useId();
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const compareToggle = useRef<HTMLButtonElement>(null);
+  function closeComparison() { setOpen(false); compareToggle.current?.focus({preventScroll:true}); }
+  useEffect(() => { if (open) comparisonHeading.current?.focus({preventScroll:true}); }, [open]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function compare() {
+  const active = useRef(true);
+  useEffect(() => {active.current = true; return () => {active.current = false;};}, []);
+  async function compare(publish = false) {
     setError("");
     setBusy(true);
     try {
@@ -57,12 +72,14 @@ export function ScoreReview({
       if (cvText.trim().length < 20)
         throw new Error("Add more text to your preview before comparing.");
       const updated = await analyseTextApplication({ cvText, jobDescription });
+      if (!active.current) return;
       setResult(updated);
       onScore(updated.match_score);
+      if (publish) onReanalyse?.(updated);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not compare scores.");
+      if (active.current) setError(e instanceof Error ? e.message : "Could not analyse this CV.");
     } finally {
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
   const rows: [string, number, number][] = result
@@ -86,16 +103,31 @@ export function ScoreReview({
       ]
     : [];
   return (
-    <section className="review panel-v2">
-      <h2>Compare your edits</h2>
+    <div className="cv-canvas-review">
+      <div className="cv-canvas-actions" role="group" aria-label="CV comparison actions">
+        <button ref={compareToggle} type="button" aria-expanded={open} aria-controls={comparisonId} disabled={busy || disabled} onClick={() => {
+          setOpen(!open);
+          if (!open && !result) void compare();
+        }}>Compare results</button>
+        <button type="button" className="primary" disabled={busy || disabled} onClick={() => {setOpen(false); void compare(true)}}>
+          {busy ? "Re-running…" : "Re-run analysis"}
+        </button>
+      </div>
+      {!open && error && <p className="cv-analysis-error" role="alert">{error}</p>}
+      {open && <section id={comparisonId} className="cv-comparison-panel" aria-label="CV score comparison" onKeyDown={event => {
+        if(event.key === "Escape") { event.stopPropagation(); closeComparison(); }
+      }}>
+      <div className="cv-comparison-heading"><h3 ref={comparisonHeading} tabIndex={-1}>Compare your edits</h3>
+        <button type="button" aria-label="Close CV comparison" onClick={closeComparison}>×</button>
+      </div>
       <p>
-        Check the visible CV against the original job description. This uses no
-        AI requests.
+        Compare your edited CV results with the original analysis for this job description.
       </p>
-      <button disabled={busy || disabled} onClick={compare}>
-        {busy ? "Comparing…" : "Reanalyse CV"}
-      </button>
+      {busy && <p role="status">Re-running analysis…</p>}
       {error && <p role="alert">{error}</p>}
+      {!result && savedScore !== undefined && (
+        <p>Latest edited match · {savedScore}%</p>
+      )}
       {result && (
         <table>
           <thead>
@@ -121,6 +153,7 @@ export function ScoreReview({
           </tbody>
         </table>
       )}
-    </section>
+    </section>}
+    </div>
   );
 }

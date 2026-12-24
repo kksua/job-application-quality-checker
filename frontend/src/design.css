@@ -12,7 +12,7 @@
   --rule: #8ca4bf;
   --paper: #fffefa;
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23354e69' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.5 8 10.5 13 5.5'/%3E%3C/svg%3E");
-  --bar: 72px;
+  --bar: 64px;
   font-family: "Inter Variable", sans-serif;
   color: var(--text);
   background: var(--background);
@@ -51,7 +51,7 @@ html {
   text-decoration: none;
 }
 .wordmark {
-  font: 32px var(--display);
+  font: 28px var(--display);
 }
 .site-inner nav {
   gap: clamp(18px, 4vw, 54px);
@@ -71,12 +71,13 @@ html {
   padding: 8px 0;
 }
 .site-actions {
+  font-size: 14px;
   gap: 40px;
   font-weight: 600;
 }
 .site-actions .account-submit {
   background: var(--primary);
-  padding: 12px 26px;
+  padding: 10px 22px;
   min-height: 44px;
 }
 button:enabled,
@@ -108,7 +109,7 @@ summary {
 }
 .site-modal h2 {
   margin: 0;
-  font: 32px var(--display);
+  font: 26px var(--display);
 }
 .gallery {
   display: grid;
@@ -128,17 +129,17 @@ summary {
   outline: 2px solid var(--primary);
 }
 .hero {
-  padding: 36px 16px 38px;
+  padding: 28px 16px 30px;
 }
 .hero h1 {
-  font: clamp(40px, 5vw, 66px)/1.12 var(--display);
+  font: clamp(40px, 4.6vw, 60px)/1.12 var(--display);
   letter-spacing: -0.02em;
 }
 .hero p {
-  margin: 14px auto 26px;
-  max-width: 680px;
+  margin: 16px auto 20px;
+  max-width: 580px;
   color: var(--muted);
-  font-size: 20px;
+  font-size: 16px;
   line-height: 1.45;
 }
 .steps {
@@ -146,7 +147,7 @@ summary {
   padding: 0;
   margin: 0 auto;
   justify-content: center;
-  font-size: clamp(13px, 1.3vw, 16px);
+  font-size: clamp(13px, 1.3vw, 14px);
   font-weight: 600;
 }
 .steps button {
@@ -277,7 +278,7 @@ summary {
   margin: 0 0 20px;
 }
 .input-panel-header h2 {
-  font-size: 24px;
+  font-size: 20px;
   letter-spacing: normal;
   text-transform: none;
   font-weight: 700;
@@ -311,7 +312,7 @@ summary {
   border-radius: 16px;
   padding: 18px 24px;
   border: 0;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.6;
   display: block;
   margin: 0;
@@ -335,7 +336,7 @@ summary {
   margin-bottom: 16px;
 }
 .upload-file-name {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -348,6 +349,9 @@ summary {
   gap: 8px 20px;
   text-align: left;
   padding: 26px 32px;
+}
+.loaded .upload-file-name {
+  font-size: 15px;
 }
 .loaded .upload-icon {
   grid-row: 1/3;
@@ -373,6 +377,7 @@ summary {
   font-size: 14px;
 }
 .extract-ok {
+  font-size: 14px;
   color: var(--good);
   font-weight: 550;
   margin: 20px 0;
@@ -389,7 +394,7 @@ summary {
   list-style: none;
   font-weight: 600;
   color: var(--primary);
-  font-size: 15px;
+  font-size: 14px;
   margin-bottom: 10px;
 }
 .word-count,
@@ -407,10 +412,11 @@ summary {
   margin-top: 12px;
 }
 .workspace .analyse-button {
-  width: min(440px, 100%);
-  margin-top: 28px;
-  min-height: 64px;
-  font-size: 20px;
+  width: min(400px, 100%);
+  margin-top: 22px;
+  min-height: 56px;
+  padding: 15px 26px;
+  font-size: 18px;
   font-weight: 700;
   box-shadow: none;
 }
@@ -442,7 +448,7 @@ summary {
 }
 .report-top h2,
 #tailor > h2 {
-  font: clamp(36px, 4vw, 50px)/1.12 var(--display);
+  font: clamp(30px, 3.4vw, 40px)/1.12 var(--display);
   margin: 0;
 }
 .report-buttons {
@@ -451,7 +457,7 @@ summary {
 .report-buttons button {
   background: white;
   color: var(--primary);
-  font-size: 16px;
+  font-size: 14px;
   width: 120px;
   height: 48px;
 }
@@ -499,9 +505,19 @@ summary {
 .meter span {
   background: currentColor;
 }
+.cv-conversation-welcome h3 {
+  font-size: 20px;
+}
+.cv-conversation-welcome p,
+.cv-conversation-message p,
+.report-details,
+.review.panel-v2,
+.finish-panel p {
+  font-size: 14px;
+}
 .report h3 {
   margin: 0 0 20px;
-  font-size: 22px;
+  font-size: 18px;
 }
 .report-criterion {
   display: grid;
@@ -539,7 +555,7 @@ summary {
   overflow-wrap: anywhere;
   scroll-margin-top: 24px;
 }
-.finding summary {
+.finding :is(summary,.finding-summary) {
   display: flex;
   align-items: center;
   gap: 18px;
@@ -587,7 +603,7 @@ summary {
   margin-top: 30px;
 }
 .report-skills h3 {
-  font-size: 17px;
+  font-size: 16px;
   margin-bottom: 16px;
 }
 .report-skills div {
@@ -598,7 +614,7 @@ summary {
 .report-skills span {
   padding: 11px 28px;
   border-radius: 30px;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -613,7 +629,7 @@ summary {
 .tailor-intro {
   margin: 6px 0 44px;
   color: var(--muted);
-  font-size: 17px;
+  font-size: 14px;
   line-height: 1.55;
 }
 .tailor-grid {
@@ -691,7 +707,7 @@ summary {
   margin: 16px 0 0;
   border-radius: 36px;
   font-weight: 650;
-  font-size: 15px;
+  font-size: 14px;
   white-space: normal;
   background: var(--primary);
   padding: 14px 6px;
@@ -749,7 +765,7 @@ summary {
 .tip,
 .tips .ai-suggestion-card {
   padding: 22px 24px;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.48;
   margin-bottom: 16px;
 }
@@ -805,9 +821,6 @@ summary {
   }
   .tips > :not(.tip) {
     grid-column: 1/-1;
-  }
-  .input-panel-header h2 {
-    font-size: 21px;
   }
   .input-toggle button {
     padding: 8px 12px;
@@ -939,7 +952,7 @@ summary {
   .finding {
     font-size: 14px;
   }
-  .finding summary {
+  .finding :is(summary,.finding-summary) {
     gap: 10px;
   }
   .finding b {
@@ -1063,7 +1076,7 @@ summary {
   font-family: var(--mono);
 }
 .site-inner nav {
-  font-size: 16px;
+  font-size: 14px;
   margin-left: 4%;
 }
 .site-inner nav a {
@@ -1119,10 +1132,6 @@ summary {
   height: 0.21em;
   background: center/100% 100% no-repeat
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 260 16' preserveAspectRatio='none'%3E%3Cpath d='M3 12 Q100 -3 257 6 Q164 5 66 13' fill='none' stroke='%23174fd0' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-.hero p {
-  margin-top: 20px;
-  font-size: clamp(16px, 1.5vw, 19px);
 }
 @media (min-width: 1050px) {
   .hero:after {
@@ -1252,10 +1261,10 @@ summary {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.07em;
-  font-size: clamp(44px, 6.1vw, 84px);
+  font-size: clamp(44px, 5.4vw, 72px);
 }
 .report-stat > span:last-child {
-  font-size: 15px;
+  font-size: 14px;
 }
 .report .meter,
 .report .meter span {
@@ -1408,7 +1417,7 @@ summary {
 }
 .finish-panel h2 {
   margin: 0;
-  font-size: 26px;
+  font-size: 20px;
   letter-spacing: -0.04em;
 }
 .finish-panel p {
@@ -1523,3 +1532,7 @@ summary {
     grid-column: 1 / -1;
   }
 }
+
+.finding .finding-summary>span {flex:1;min-width:0;}
+.finding .finding-review {flex-shrink:0;margin:0 0 0 auto;padding:8px 12px;border:1px solid var(--primary);border-radius:3px;background:var(--primary);color:white;box-shadow:none;font:600 12px var(--mono);}
+.finding .finding-review:focus-visible {outline:2px solid var(--primary);outline-offset:3px;}

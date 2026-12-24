@@ -1,8 +1,11 @@
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from pydantic import ValidationError
 
 from app.schemas.analysis import AnalysisResponse
+from app.schemas.experience import ExperienceRules
+from app.schemas.repetition import RepetitionRules
 from app.services.application_analyser import analyse_application_text
 from app.services.pdf_extractor import (
     PdfExtractionError,
@@ -49,9 +52,28 @@ async def read_pdf(cv_file: UploadFile) -> str:
 async def analyse_pdf_application(
     cv_file: Annotated[UploadFile, File()],
     job_description: Annotated[str, Form(min_length=20, max_length=30000)],
+    repetition_rules: Annotated[str | None, Form(max_length=40000)] = None,
+    experience_rules: Annotated[str | None, Form(max_length=1000)] = None,
 ) -> AnalysisResponse:
+    try:
+        experience = (
+            ExperienceRules.model_validate_json(experience_rules)
+            if experience_rules
+            else None
+        )
+        rules = (
+            RepetitionRules.model_validate_json(repetition_rules)
+            if repetition_rules
+            else None
+        )
+    except ValidationError as error:
+        raise HTTPException(
+            422, "Invalid repetition_rules or experience_rules JSON or thresholds."
+        ) from error
     cv_text = await read_pdf(cv_file)
     return analyse_application_text(
         cv_text=cv_text,
         job_description=job_description,
+        repetition_rules=rules,
+        experience_rules=experience,
     )

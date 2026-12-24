@@ -126,6 +126,28 @@ def test_skill_edit_preserves_embedded_fonts_and_unedited_pixels():
     assert "Python, SQL, TypeScript" in text
     assert "PostgreSQL" not in text
     assert call(exported).json()["image"] == preview["image"]
+    # Edited text must reference the very same embedded font, not Helvetica.
+    original_page = PdfReader(BytesIO(source)).pages[0]
+    edited_page = PdfReader(BytesIO(exported)).pages[0]
+    fonts_before = original_page["/Resources"]["/Font"]
+    fonts_after = edited_page["/Resources"]["/Font"]
+    assert set(fonts_before) == set(fonts_after)
+    used = []
+    edited_page.extract_text(
+        visitor_text=lambda text, cm, tm, font, size: used.append((text, font))
+    )
+    edited_font = next(font for text, font in used if "Python, SQL, TypeScript" in text)
+    assert "BitstreamVeraSans-Roman" in edited_font["/BaseFont"]
+    assert edited_font["/FontDescriptor"]["/FontFile2"].get_data() == next(
+        value.get_object()["/FontDescriptor"]["/FontFile2"].get_data()
+        for value in fonts_before.values()
+        if "BitstreamVeraSans-Roman" in value.get_object()["/BaseFont"]
+    )
+    # A missing glyph cannot silently trigger a different font.
+    unsupported = {skill["id"]: {**skill["original"], "text": "Python, SQL, Łódź"}}
+    response = call(source, unsupported)
+    assert response.status_code == 422
+    assert "original PDF font" in response.json()["detail"]
 
 
 def test_rejects_changes_to_unselected_content(cv, monkeypatch):
@@ -143,3 +165,121 @@ def test_rejects_changes_to_unselected_content(cv, monkeypatch):
         response = call(cv, changes, export=export)
         assert response.status_code == 422
         assert "affected other PDF content" in response.json()["detail"]
+
+
+def test_text_edit_preserves_cid_font_with_non_unicode_glyph_codes():
+    from pathlib import Path
+
+    import reportlab
+    from pypdf import PdfWriter
+    from pypdf.generic import (
+        ArrayObject,
+        DecodedStreamObject,
+        DictionaryObject,
+        NameObject,
+        NumberObject,
+        TextStringObject,
+    )
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    font_path = Path(reportlab.__file__).parent / "fonts" / "Vera.ttf"
+    pdfmetrics.registerFont(TTFont("CidSource", str(font_path)))
+    stream = BytesIO()
+    canvas = Canvas(stream, pagesize=(600, 810))
+    canvas.setFont("CidSource", 11)
+    canvas.drawString(40, 730, "Python React")
+    canvas.save()
+    writer = PdfWriter(clone_from=BytesIO(stream.getvalue()))
+    page = writer.pages[0]
+    simple = next(
+        font.get_object()
+        for font in page["/Resources"]["/Font"].values()
+        if font.get_object()["/Subtype"] == "/TrueType"
+    )
+    embedded = TTFont("CidEmbedded", str(font_path))
+    font_program = DecodedStreamObject()
+    font_program.set_data(font_path.read_bytes())
+    simple["/FontDescriptor"][NameObject("/FontFile2")] = writer._add_object(
+        font_program
+    )
+    codes = {char: 256 + i for i, char in enumerate(sorted(set("Python React")))}
+    glyphs = bytearray((max(codes.values()) + 1) * 2)
+    for char, code in codes.items():
+        glyphs[code * 2 : code * 2 + 2] = embedded.face.charToGlyph[ord(char)].to_bytes(
+            2, "big"
+        )
+    glyph_map = DecodedStreamObject()
+    glyph_map.set_data(bytes(glyphs))
+    widths = ArrayObject()
+    for char, code in codes.items():
+        widths.extend(
+            [
+                NumberObject(code),
+                ArrayObject([NumberObject(round(embedded.face.charWidths[ord(char)]))]),
+            ]
+        )
+    descendant = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/CIDFontType2"),
+            NameObject("/BaseFont"): simple["/BaseFont"],
+            NameObject("/FontDescriptor"): simple["/FontDescriptor"],
+            NameObject("/CIDSystemInfo"): DictionaryObject(
+                {
+                    NameObject("/Registry"): TextStringObject("Adobe"),
+                    NameObject("/Ordering"): TextStringObject("Identity"),
+                    NameObject("/Supplement"): NumberObject(0),
+                }
+            ),
+            NameObject("/CIDToGIDMap"): writer._add_object(glyph_map),
+            NameObject("/W"): widths,
+        }
+    )
+    cmap = DecodedStreamObject()
+    mappings = "\n".join(
+        f"<{code:04x}> <{ord(char):04x}>" for char, code in codes.items()
+    )
+    cmap.set_data(
+        (
+            "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+            "/CMapName /Test def /CMapType 2 def\n"
+            "1 begincodespacerange <0000> <ffff> endcodespacerange\n"
+            f"{len(codes)} beginbfchar\n{mappings}\nendbfchar\n"
+            "endcmap CMapName currentdict /CMap defineresource pop end end"
+        ).encode()
+    )
+    composite = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type0"),
+            NameObject("/BaseFont"): simple["/BaseFont"],
+            NameObject("/Encoding"): NameObject("/Identity-H"),
+            NameObject("/DescendantFonts"): ArrayObject(
+                [writer._add_object(descendant)]
+            ),
+            NameObject("/ToUnicode"): writer._add_object(cmap),
+        }
+    )
+    page["/Resources"]["/Font"][NameObject("/CidTest")] = writer._add_object(composite)
+    content = DecodedStreamObject()
+    raw_text = b"".join(codes[char].to_bytes(2, "big") for char in "Python React")
+    content.set_data(
+        b"BT /CidTest 11 Tf 40 730 Td <" + raw_text.hex().encode() + b"> Tj ET"
+    )
+    page.replace_contents(content)
+    output = BytesIO()
+    writer.write(output)
+    source = output.getvalue()
+    original = call(source)
+    assert original.status_code == 200, original.text
+    block = original.json()["blocks"][0]
+    assert block["original"]["text"] == "Python React"
+    changes = {block["id"]: {**block["original"], "text": "React Python"}}
+    result = call(source, changes, export=True)
+    assert result.status_code == 200, result.text
+    document = PdfReader(BytesIO(result.content))
+    assert document.pages[0].extract_text() == "React Python"
+    assert not any(
+        key.startswith("/Joblyst") for key in document.pages[0]["/Resources"]["/Font"]
+    )

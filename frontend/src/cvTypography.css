@@ -1,0 +1,31 @@
+/* Inline variables travel with each page into the PDF export frame. */
+.cv-preview-page.cv-preview-page {
+  font-family: var(--cv-font-family, Arial), sans-serif !important;
+}
+.cv-preview-page.cv-preview-page :is(.cv-preview-header h2, .cv-preview-header p, .cv-preview-header ul) {
+  font-family: var(--cv-font-family, Arial), sans-serif !important;
+}
+.cv-preview-page.cv-preview-page .cv-preview-columns {
+  font-family: var(--cv-font-family, Arial), sans-serif !important;
+  font-size: var(--cv-body-size, 10pt);
+  line-height: var(--cv-line-spacing, 1.4);
+}
+.cv-preview-page.cv-preview-page .cv-preview-columns :is(p, li, span, .cv-preview-meta, .cv-preview-compact-line, .cv-preview-compact-line strong, .blue-skill-group > strong) {
+  font-family: inherit !important;
+  font-size: var(--cv-body-size, 10pt) !important;
+  line-height: var(--cv-line-spacing, 1.4);
+}
+.cv-preview-page.cv-preview-page .cv-preview-columns :is(h3, .blue-additional-title) {
+  font-family: var(--cv-font-family, Arial), sans-serif !important;
+  font-size: var(--cv-heading-size, 12pt) !important;
+  line-height: 1.25;
+}
+.cv-preview-page.cv-preview-page .cv-preview-columns h4,
+.cv-preview-page.cv-preview-page .cv-preview-columns h4 span {
+  font-family: var(--cv-font-family, Arial), sans-serif !important;
+  font-size: calc(var(--cv-body-size, 10pt) + 1pt) !important;
+  line-height: 1.3;
+}
+.cv-preview-page.cv-preview-page .blue-additional-content .cv-preview-section h3 {
+  font-size: calc(var(--cv-body-size, 10pt) + 1pt) !important;
+}

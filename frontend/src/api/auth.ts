@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { API_BASE_URL } from "./base";
 
+let verifiedId: string | undefined;
+export function setVerifiedUser(id?: string) {
+  verifiedId = id;
+}
+
 let connection: Promise<SupabaseClient | null> | undefined;
 let client: SupabaseClient | null = null;
 
@@ -22,18 +27,19 @@ async function load() {
       flowType: "pkce",
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      detectSessionInUrl: false,
     },
   });
   return client;
 }
 export async function authHeaders(original?: HeadersInit) {
   const headers = new Headers(original);
-  if (client) {
+  if (client && verifiedId) {
+    const expected = verifiedId;
     const { data, error } = await client.auth.getSession();
-    if (error) throw new Error("Sign in again to use your account.");
-    if (data.session)
-      headers.set("Authorization", "Bearer " + data.session.access_token);
+    if (error || expected !== verifiedId || data.session?.user.id !== expected)
+      throw new Error("Sign in again to use your account.");
+    headers.set("Authorization", "Bearer " + data.session.access_token);
   }
   return headers;
 }

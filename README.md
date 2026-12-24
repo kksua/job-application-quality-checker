@@ -43,13 +43,13 @@ Users can paste or upload a CV, analyse it against a target role, review ATS rea
 
 ## Main Features
 
-- Guest access without an account. Export a PDF before refreshing or leaving the page.
+- Guest access and [optional Supabase sign-in](docs/accounts.md) with email or Google. Guests can export a PDF before leaving. Signed-in users can save up to five editable CVs in [My CVs](docs/accounts.md#set-up-my-cvs), with private PDF storage and automatic saving after the first save.
 
 - CV vs job description analysis using plain text or pdf as input
 - Weighted job-match score 
 - ATS readiness analysis
 - AI-generated job-specific headline and summary
-- Edit text directly in the uploaded PDF layout or switch to one of six Joblyst templates
+- Edit text directly in the uploaded PDF layout or switch to one of seven Joblyst templates
 - Review and approve AI improvements for selected passages, undo edits, and check fit before download
 - Review individual Emma suggestions before applying them
 - Compare original and edited match scores, ATS readiness and skill counts
@@ -146,11 +146,16 @@ npm run test:run
 
 Upload a text-based PDF, enter a job description and click **Analyse Application**.
 The extracted text box is for correcting analysis input. To change the actual PDF,
-choose **Original CV** under **CV design**, select a passage on the rendered page
-and click **Apply edit** after editing it. Emma can suggest changes to that
-selection. Each AI action uses the same allowance as template editing.
+choose **Original CV** in the **Templates** tab, select a passage on the rendered page
+and edit it using the formatting toolbar. Changes appear automatically. Use
+**Improve with AI** to review and accept a rewrite of the selection, or
+**Restore original** to reset it. Undo/redo sits beside **Edit your CV**.
+Click outside the selection controls or press Escape to deselect.
+Each AI action uses the same allowance as template editing.
 
-Use **Reanalyse CV** to compare the applied content with the initial analysis.
+Use **Re-run analysis** to refresh the main results for the edited CV without
+resetting the editor. **Compare results** retains the initial analysis as its baseline,
+including when the CV is saved and reopened.
 PDF reading order can differ from the extracted input for multiple columns.
 **Export PDF** downloads a PDF with the edited text in place. If text is too
 long, shorten it, reduce the size or select a template with flexible layout.
@@ -165,7 +170,13 @@ Use **Export CV** to download the edited PDF or open the print dialog for a temp
 
 - Text-based PDFs only. Check extracted text, especially multi-column layouts. Scans require OCR.
 - Original editing supports horizontal text on up to ten standard, unrotated PDF pages under the 5 MB upload limit. Nested or unsupported layouts fall back to templates.
-- PDFium renders pages and replaces selected text objects. ReportLab provides font metrics. Edits use standard PDF fonts with Western European characters and retain the original line positions. Custom fonts, complex scripts and automatic page reflow are not supported in this mode.
+- PDFium renders pages; pypdf patches selected text while preserving the original font resource and character encoding for text-only edits. Original font metrics keep edits within the existing lines. Embedded subsets cannot display characters they do not contain; these edits report an error instead of silently substituting a font. Explicit bold/italic changes may use a standard PDF font. Complex scripts and automatic page reflow are not supported in this mode.
 - Reanalysis scores the visible preview text. Check the exported document before applying.
-- The guest release leaves earlier browser saves untouched. It does not open the local library or store new drafts.
-- Future work includes DOCX import, cloud sync and multilingual tailoring.
+- Joblyst leaves earlier browser saves untouched. Saved CVs use the signed-in account. Existing browser drafts are not imported.
+- Future work includes DOCX import and multilingual tailoring.
+
+Context-aware repetition checks and configurable thresholds are documented in [Repetition review](docs/repetition.md).
+
+Quantification, paragraph boundaries and optional contact checks: [Writing checks](docs/writing-checks.md).
+
+Experience scoring details and configuration: [Experience relevance](docs/experience-relevance.md).

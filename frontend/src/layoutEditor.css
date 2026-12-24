@@ -1,0 +1,459 @@
+/* Editor controls only. Document styles and print typography are independent. */
+.cv-layout-controls .cv-number-control + .cv-section-controls { margin-top:16px; }
+.tools .cv-layout-controls {
+  min-width: 0;
+  padding: 14px;
+  margin: 0;
+  gap: 18px;
+  border: 0;
+  border-radius: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+.cv-layout-controls > legend {
+  padding: 0 0 12px;
+  font: 700 13px var(--mono);
+  color: var(--muted);
+}
+.cv-layout-controls .cv-editor-toolbar-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.cv-layout-controls .cv-editor-toolbar-actions button {
+  margin: 0;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font: 700 12px var(--mono);
+  background: var(--soft);
+  color: var(--primary);
+  box-shadow: none;
+}
+.cv-layout-controls .cv-editor-toolbar-actions button:first-child {
+  background: var(--primary);
+  border-color: #12378f;
+  color: white;
+  box-shadow: 2px 2px 0 #132f63;
+}
+.cv-design-numbers {
+  display: grid;
+  gap: 12px;
+}
+.cv-number-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cv-number-control > label {
+  margin: 0;
+  color: var(--text);
+  font: 600 13px var(--display);
+}
+.cv-number-stepper {
+  display: grid;
+  grid-template-columns: 30px minmax(56px, 1fr) 30px;
+  width: 142px;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  overflow: hidden;
+}
+.cv-layout-controls .cv-number-stepper button {
+  min-width: 0;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--primary);
+  background: var(--soft);
+  font: 600 18px var(--mono);
+}
+.cv-number-value {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 4px;
+}
+.cv-number-value input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--text);
+  text-align: center;
+  font: 600 13px var(--mono);
+}
+.cv-number-value input::-webkit-inner-spin-button,
+.cv-number-value input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.cv-number-value span {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.cv-layout-controls .cv-template-picker {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 12px 0 0;
+  gap: 10px;
+}
+.cv-layout-controls .cv-template-picker legend {
+  color: var(--muted);
+  padding: 0 6px 0 0;
+  font: 700 11px var(--mono);
+  letter-spacing: 0.04em;
+}
+.cv-layout-controls .cv-template-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.cv-layout-controls .cv-template-option {
+  padding: 10px;
+  gap: 8px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  min-height: 100px;
+  box-shadow: 2px 2px #e0e8ec;
+}
+.cv-layout-controls .cv-template-option.selected {
+  border-color: var(--primary);
+  box-shadow: 2px 2px var(--primary);
+  background: var(--soft);
+}
+.cv-layout-controls .cv-template-swatch {
+  width: 100%;
+  height: 44px;
+  border-radius: 2px;
+}
+.cv-layout-controls .cv-template-name {
+  font: 650 12px/1.35 var(--display);
+  text-align: left;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.cv-layout-controls .cv-section-control,
+.cv-layout-controls .cv-editor-entry-card {
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: none;
+  min-width: 0;
+}
+.tools .cv-layout-controls .cv-section-control-header {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px repeat(3, 26px);
+  align-items: center;
+  gap: 3px;
+  min-height: 48px;
+  padding: 8px 6px;
+}
+.tools .cv-layout-controls .cv-section-control-header > input {
+  grid-column: auto;
+  width: 100%;
+  min-width: 0;
+  font: 650 13px var(--display);
+  color: var(--text);
+  padding: 5px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+}
+.cv-layout-controls .cv-section-control-header button {
+  min-width: 0;
+  width: 26px;
+  height: 30px;
+  padding: 4px;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--muted);
+}
+.cv-layout-controls .cv-section-drag-handle {
+  width: 20px;
+}
+.tools .cv-layout-controls .cv-section-item-count {
+  grid-column: auto;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.cv-layout-controls .cv-section-control-header .cv-section-more {
+  min-width: 0;
+}
+.cv-layout-controls .cv-section-control-header .cv-section-more-menu button {
+  width: 100%;
+  height: auto;
+  padding: 9px 10px;
+  text-align: left;
+  font: 600 12px var(--display);
+}
+.cv-layout-controls .cv-section-more-menu {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow: 3px 3px #cdd9e4;
+}
+.cv-layout-controls .cv-section-editor-fields,
+.cv-layout-controls .cv-editor-entry-card-body {
+  padding: 12px;
+}
+.cv-layout-controls .cv-editor-field {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.cv-layout-controls .cv-editor-field > input,
+.cv-layout-controls .cv-editor-field > textarea,
+.cv-layout-controls .cv-editor-add-skill input {
+  min-height: 38px;
+  padding: 9px 10px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font: 400 14px/1.5 var(--display);
+}
+.cv-layout-controls .cv-rich-text-editor {
+  border-radius: 4px;
+  border-color: var(--border);
+  background: var(--paper);
+}
+.cv-layout-controls .cv-rich-text-editor > .cv-rich-text-toolbar {
+  background: var(--soft);
+  border-color: var(--border);
+  padding: 6px;
+  gap: 4px;
+}
+.cv-layout-controls .cv-rich-text-toolbar button {
+  min-width: 26px;
+  min-height: 26px;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 3px;
+  box-shadow: none;
+}
+.cv-layout-controls .cv-rich-text-toolbar button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.cv-layout-controls .cv-rich-text-editor > textarea {
+  font: 400 14px/1.55 var(--display);
+  color: var(--text);
+  background: var(--paper);
+  padding: 10px;
+}
+.cv-layout-controls .cv-editor-entry-card > summary {
+  min-height: 52px;
+  padding: 10px;
+}
+.cv-layout-controls .cv-editor-entry-summary-copy strong {
+  font-size: 13px;
+  color: var(--text);
+}
+.cv-layout-controls .cv-editor-entry-summary-copy > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cv-layout-controls .cv-editor-add-item {
+  min-height: 36px;
+  border-radius: 4px;
+  border-color: var(--rule);
+  background: var(--soft);
+  color: var(--primary);
+  font: 600 12px var(--mono);
+}
+.cv-layout-controls .cv-editor-skill-chip {
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--text);
+  border-color: var(--border);
+}
+.cv-layout-controls button:enabled:hover {
+  filter: brightness(0.97);
+}
+.cv-layout-controls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cv-layout-controls [hidden] {display:none!important}
+.cv-layout-controls .cv-history-actions {display:flex;gap:6px}
+.cv-layout-controls .cv-history-actions button,
+.cv-layout-controls .cv-history-actions button:first-child {
+  display:grid;place-items:center;
+  width:34px;min-height:34px;padding:7px;
+  background:var(--soft);color:var(--primary);
+  border:1px solid var(--border);box-shadow:none;
+}
+.cv-history-actions svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cv-editor-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--rule);gap:3px}
+.cv-layout-controls .cv-editor-tabs button {
+  min-width:0;margin:0;padding:10px 2px;
+  border:0;border-bottom:3px solid transparent;
+  border-radius:0;background:transparent;color:var(--muted);
+  box-shadow:none;font:650 12px var(--display);
+}
+.cv-layout-controls .cv-editor-tabs button[aria-selected="true"] {border-bottom-color:var(--primary);color:var(--primary);background:var(--soft)}
+.cv-layout-controls [role="tabpanel"] {min-width:0}
+.cv-layout-controls .cv-font-select {display:grid;gap:7px;font:600 12px var(--display);color:var(--muted);margin:0 0 16px}
+.cv-font-select :is(select,input) {
+  width:100%;min-width:0;min-height:38px;border:1px solid var(--border);
+  border-radius:4px;padding:8px 10px;background-color:var(--paper);color:var(--text);font:400 14px var(--display);
+}
+.cv-font-select select {appearance:none;background-image:var(--chevron);background-size:16px;background-repeat:no-repeat;background-position:right 10px center;padding-right:32px}
+.cv-layout-controls .cv-column-list {border:1px dashed var(--rule);border-radius:4px;padding:8px;min-height:80px;background:var(--paper)}
+.cv-layout-controls .cv-column-list.drop-ready {border-color:var(--primary);background:var(--soft)}
+.cv-layout-controls .cv-column-list h3 {margin:0 0 8px;font:700 12px var(--mono);color:var(--muted)}
+.cv-layout-controls .cv-column-list > p {font:400 12px var(--display);color:var(--muted)}
+.cv-layout-controls .cv-column-list .cv-section-control {display:flex;align-items:center;gap:5px;padding:6px;margin-top:6px;min-height:42px}
+.cv-section-grip {color:var(--muted);font-size:18px;cursor:grab}
+.cv-layout-controls .cv-section-open {flex:1;min-width:0;padding:5px 0;text-align:left;border:0;background:transparent;color:var(--text);font:650 13px/1.35 var(--display);box-shadow:none;overflow-wrap:anywhere}
+.cv-layout-controls .cv-section-back {width:100%;text-align:left;padding:9px 0;margin-bottom:12px;background:transparent;color:var(--primary);border:0;box-shadow:none;font:650 12px var(--mono)}
+.cv-layout-controls .cv-section-delete {margin-top:16px;background:var(--paper);color:#aa2c48;border:1px solid #aa2c48;border-radius:4px;font:650 12px var(--display)}
+
+
+.tools .cv-layout-controls .cv-column-list .cv-section-control {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 10px;
+}
+.tools .cv-layout-controls .cv-column-list .cv-section-open {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 0;
+  text-align: left;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  justify-self: stretch;
+}
+.cv-section-grip {
+  text-align: center;
+}
+
+.cv-layout-controls .cv-editor-toolbar-actions {
+  display:flex;
+  justify-content:flex-end;
+  padding-bottom:10px;
+}
+.cv-layout-controls .cv-editor-entry-card {
+  display:grid;
+  grid-template-columns:20px minmax(0,1fr);
+  align-items:center;
+  gap:8px;
+  padding:6px 10px;
+  margin:8px 0 0;
+  min-height:44px;
+}
+.cv-layout-controls .cv-entry-open {
+  display:block;width:100%;min-width:0;
+  padding:8px 0;margin:0;
+  text-align:left;white-space:normal;overflow-wrap:break-word;
+  background:transparent;border:0;box-shadow:none;
+  color:var(--text);font:650 13px/1.4 var(--display);
+}
+.cv-layout-controls .cv-editor-entry-detail > h3 {
+  margin:4px 0 8px;color:var(--text);font:700 15px/1.4 var(--display);overflow-wrap:anywhere;
+}
+.cv-layout-controls .cv-entry-metadata,
+.cv-layout-controls .cv-original-note {color:var(--muted);font:400 12px/1.5 var(--display)}
+.cv-layout-controls .cv-editor-entry-detail .cv-editor-entry-card-body {padding:12px 0}
+.cv-layout-controls [data-entry-open="true"] > .cv-editor-add-item {display:none}
+.pdf-design-history {display:flex;justify-content:flex-end;gap:8px}
+.tools .pdf-design-history button {min-width:32px;min-height:32px;padding:4px;background:var(--soft);color:var(--primary);border-radius:4px}
+
+.cv-layout-controls .cv-editor-toolbar-actions {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.cv-layout-controls .cv-editor-title {
+  margin:0;
+  color:var(--text);
+  font:700 14px/1.3 var(--mono);
+  letter-spacing:0;
+}
+.cv-layout-controls .cv-date-editor,
+.cv-layout-controls .cv-date-formats {
+  min-width:0;margin:0;padding:0;border:0;
+}
+.cv-date-editor > legend,
+.cv-date-formats > legend {
+  margin-bottom:8px;
+  padding:0;
+  color:var(--muted);
+  font:600 12px var(--display);
+}
+.cv-date-range {display:grid;grid-template-columns:minmax(0,1fr) 8px minmax(0,1fr);align-items:end;gap:6px}
+.cv-date-range > span {padding-bottom:10px;color:var(--muted)}
+.cv-layout-controls .cv-date-range input[type="month"] {
+  min-width:0;padding:8px 4px;font-size:12px;
+}
+.cv-date-options {display:flex;flex-wrap:wrap;gap:14px;margin-top:12px}
+.cv-date-options label {display:flex;align-items:center;gap:7px;color:var(--muted);font:500 12px var(--display)}
+.cv-date-options input {width:16px;height:16px;margin:0;accent-color:var(--primary)}
+.cv-date-formats {margin-top:20px!important}
+.cv-date-formats [role="group"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.cv-layout-controls .cv-date-formats button {
+  min-width:0;padding:9px 3px;border:1px solid var(--border);border-radius:4px;
+  background:var(--paper);color:var(--muted);box-shadow:none;font:500 11px var(--display);
+}
+.cv-layout-controls .cv-date-formats button[aria-pressed="true"] {border-color:var(--primary);color:var(--primary);background:var(--soft);font-weight:650}
+
+.tools .cv-layout-controls .cv-section-delete {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-height:38px;
+  padding:9px 14px;
+  margin-top:18px;
+  color:#a52a46;
+  background:var(--paper);
+  border:1px solid #a52a46;
+  border-radius:4px;
+  box-shadow:2px 3px 0 #e9cbd3;
+  font:650 12px/1.4 var(--mono);
+  cursor:pointer;
+}
+.tools .cv-layout-controls .cv-section-delete:hover {
+  background:#fff0f3;
+}
+
+.tools .cv-layout-controls .cv-section-detail > .cv-section-delete,
+.tools .cv-layout-controls .cv-editor-entry-detail > .cv-section-delete {
+  display:flex;
+  margin-left:auto;
+}
+.cv-layout-controls .cv-link-fields {
+  display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+  gap:10px;align-items:end;
+}
+@media(max-width:360px) {
+  .cv-layout-controls .cv-link-fields {grid-template-columns:minmax(0,1fr)}
+}

@@ -1,5 +1,4 @@
 import re
-from collections import Counter
 
 VAGUE_PHRASES = {
     "hard working",
@@ -61,9 +60,18 @@ def find_repeated_words(
     text: str,
     minimum_count: int = 3,
 ) -> dict[str, int]:
-    words = extract_words(text)
-    counts = Counter(word for word in words if word not in STOP_WORDS)
+    """Compatibility helper; counts only context-aware wording warnings."""
+    from app.schemas.repetition import RepetitionRules
+    from app.services.repetition_analyser import analyse_repetition
 
+    rules = RepetitionRules(
+        entry_verb_minimum=minimum_count,
+        cv_verb_minimum=max(4, minimum_count),
+        phrase_minimum=minimum_count,
+        stuffing_minimum=minimum_count,
+    )
     return {
-        word: count for word, count in sorted(counts.items()) if count >= minimum_count
+        warning.term: warning.count
+        for warning in analyse_repetition(text, rules)
+        if warning.classification == "optional_wording"
     }

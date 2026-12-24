@@ -21,6 +21,7 @@ from pypdf.generic import (
     NameObject,
     NumberObject,
 )
+from pypdf.generic._font import Font
 from reportlab.pdfbase.pdfmetrics import stringWidth  # type: ignore[import-untyped]
 
 # PDFium cannot run concurrently in one process.
@@ -182,17 +183,91 @@ def _font(line: Line, edit: Edit) -> str:
     )
 
 
-def _fit(group: list[Line], edit: Edit) -> tuple[float, list[str]] | None:
+@dataclass
+class SourceFont:
+    key: str
+    font: Font
+    codes: dict[str, bytes]
+
+    def encode(self, text: str) -> bytes:
+        try:
+            return b"".join(self.codes[char] for char in text)
+        except KeyError as exc:
+            raise LayoutError(
+                "The original PDF font does not include one of these characters. "
+                "Use a Joblyst template to add this character."
+            ) from exc
+
+    def width(self, text: str, size: float) -> float:
+        return (
+            self.font.get_text_width(self.font.decode(self.encode(text))) * size / 1000
+        )
+
+
+def _original_font(page: Any, index: int) -> SourceFont | None:
+    # Match the actual Tf resource: same-family subsets can encode different glyphs.
+    stream = ContentStream(page.get_contents(), page.pdf, forced_encoding="bytes")
+    key = None
+    count = 0
+    stack: list[Any] = []
+    for args, op in stream.operations:
+        if op == b"q":
+            stack.append(key)
+        elif op == b"Q":
+            key = stack.pop()
+        elif op == b"Tf":
+            key = args[0]
+        elif op in {b"Tj", b"TJ", b"'", b'"'}:
+            strings = args[0] if op == b"TJ" else [args[-1]]
+            if not any(isinstance(v, (bytes, str)) and v for v in strings):
+                continue
+            if count == index:
+                if key is None:
+                    return None
+                font = Font.from_font_resource(page["/Resources"]["/Font"][key])
+                if not font.interpretable:
+                    return None
+                codes: dict[str, bytes] = {}
+                if isinstance(font.encoding, dict):
+                    for code in range(256):
+                        decoded = font.get_unicode_characters(chr(code))
+                        if len(decoded) == 1 and len(decoded[0]) == 1:
+                            codes.setdefault(decoded[0], bytes([code]))
+                else:
+                    for code, char in font.character_map.items():
+                        if (
+                            isinstance(code, str)
+                            and isinstance(char, str)
+                            and len(char) == 1
+                        ):
+                            codes.setdefault(
+                                char, code.encode(font.encoding, "surrogatepass")
+                            )
+                return SourceFont(str(key), font, codes)
+            count += 1
+    return None
+
+
+def _fit(
+    group: list[Line], edit: Edit, source: SourceFont | None = None
+) -> tuple[float, list[str]] | None:
     font = _font(group[0], edit)
-    # Restrict replacement fonts to printable WinAnsi to avoid missing glyphs.
+    # Preserve the embedded font and its character codes for text-only edits.
     if any(ord(c) < 32 and c not in "\n\t\r" for c in edit.text):
         raise LayoutError("Remove unsupported control characters.")
-    try:
-        edit.text.encode("cp1252")
-    except UnicodeEncodeError as exc:
-        raise LayoutError(
-            "Unsupported character. Use a template for Unicode text."
-        ) from exc
+    if source:
+        source.encode(edit.text.replace("\n", "").replace("\t", "").replace("\r", ""))
+    else:
+        try:
+            edit.text.encode("cp1252")
+        except UnicodeEncodeError as exc:
+            raise LayoutError(
+                "Unsupported character. Use a template for Unicode text."
+            ) from exc
+
+    def measure(text: str, size: float) -> float:
+        return source.width(text, size) if source else stringWidth(text, font, size)
+
     size = min(edit.size, group[0].size * 1.05)
     while size >= max(4, edit.size * 0.8) - 0.001:
         rows: list[str] = []
@@ -203,7 +278,7 @@ def _fit(group: list[Line], edit: Edit) -> tuple[float, list[str]] | None:
                     break
                 candidate = (rows[-1] + " " + word).strip()
                 row = group[len(rows) - 1]
-                if stringWidth(candidate, font, size) > row.right - row.x + 1:
+                if measure(candidate, size) > row.right - row.x + 1:
                     if not rows[-1]:
                         rows.extend([""] * len(group))
                         break
@@ -211,7 +286,7 @@ def _fit(group: list[Line], edit: Edit) -> tuple[float, list[str]] | None:
                 else:
                     rows[-1] = candidate
         if len(rows) <= len(group) and all(
-            stringWidth(s, font, size) <= r.right - r.x + 1
+            measure(s, size) <= r.right - r.x + 1
             for r, s in zip(group, rows, strict=False)
         ):
             return size, rows
@@ -227,21 +302,27 @@ class Replacement:
     x: float
     y: float
     color: str
+    source: SourceFont | None = None
 
     def commands(self, fonts: DictionaryObject, matrix: Transformation) -> list[Any]:
         # Use a private font name. Embedded subsets can share the same family
         # while encoding completely different characters for each glyph ID.
-        key = NameObject("/Joblyst" + self.font)
-        while key in fonts:
-            key = NameObject(key + "X")
-        fonts[key] = DictionaryObject(
-            {
-                NameObject("/Type"): NameObject("/Font"),
-                NameObject("/Subtype"): NameObject("/Type1"),
-                NameObject("/BaseFont"): NameObject("/" + self.font),
-                NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
-            }
-        )
+        if self.source:
+            key = NameObject(self.source.key)
+            encoded = self.source.encode(self.text)
+        else:
+            key = NameObject("/Joblyst" + self.font)
+            while key in fonts:
+                key = NameObject(key + "X")
+            fonts[key] = DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/Font"),
+                    NameObject("/Subtype"): NameObject("/Type1"),
+                    NameObject("/BaseFont"): NameObject("/" + self.font),
+                    NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+                }
+            )
+            encoded = self.text.encode("cp1252")
         a, b, c, d, e, f = matrix.ctm
         det = a * d - b * c
         if abs(det) < 1e-10:
@@ -261,7 +342,7 @@ class Replacement:
             ([zero], b"Tr"),
             ([key, FloatObject(self.size)], b"Tf"),
             ([FloatObject(self.x), FloatObject(self.y)], b"Td"),
-            ([ByteStringObject(self.text.encode("cp1252"))], b"Tj"),
+            ([ByteStringObject(encoded)], b"Tj"),
             ([], b"ET"),
             ([], b"Q"),
         ]
@@ -405,7 +486,19 @@ def _process(
                 edit = edits.get(block.id)
                 if not edit or edit == block.original:
                     continue
-                fitted = _fit(group, edit)
+                source = None
+                if (
+                    edit.bold == block.original.bold
+                    and edit.italic == block.original.italic
+                ):
+                    if writer is None:
+                        writer = PdfWriter(clone_from=io.BytesIO(data))
+                    source = _original_font(writer.pages[number], min(first.objects))
+                    if source is None:
+                        raise LayoutError(
+                            "Cannot preserve this PDF font. Use a Joblyst template."
+                        )
+                fitted = _fit(group, edit, source)
                 if fitted is None:
                     overflow.append(block.id)
                     continue
@@ -421,13 +514,21 @@ def _process(
                     if pos >= len(rows) or not rows[pos]:
                         continue
                     value = rows[pos]
-                    slack = line.right - line.x - stringWidth(value, font, size)
+                    slack = (
+                        line.right
+                        - line.x
+                        - (
+                            source.width(value, size)
+                            if source
+                            else stringWidth(value, font, size)
+                        )
+                    )
                     x = (
                         line.x
                         + slack * {"left": 0, "center": 0.5, "right": 1}[edit.align]
                     )
                     changes[min(line.objects)] = Replacement(
-                        value, font, size, x, line.y, edit.color
+                        value, font, size, x, line.y, edit.color, source
                     )
             if changes:
                 if writer is None:

@@ -7,6 +7,43 @@ from pypdf import PdfWriter
 client = TestClient(app)
 
 
+def test_pdf_analysis_accepts_and_validates_repetition_configuration(
+    monkeypatch,
+) -> None:
+    async def read_cv(_file):
+        return (
+            "EXPERIENCE\nDeveloper | Example\n- Developed a dashboard.\n"
+            "- Developed REST APIs.\n- Developed automated tests."
+        )
+
+    monkeypatch.setattr("app.api.pdf_analysis.read_pdf", read_cv)
+    files = {"cv_file": ("cv.pdf", b"test", "application/pdf")}
+    data = {"job_description": "Seeking a Python and React developer."}
+    default = client.post("/api/analysis/pdf", files=files, data=data)
+    assert default.json()["repetition_warnings"][0]["kind"] == "action_verb"
+    disabled = client.post(
+        "/api/analysis/pdf",
+        files=files,
+        data={
+            **data,
+            "repetition_rules": '{"enabled":false}',
+        },
+    )
+    assert disabled.json()["repetition_warnings"] == []
+    for invalid in ["not JSON", '{"cv_verb_minimum":0}']:
+        assert (
+            client.post(
+                "/api/analysis/pdf",
+                files=files,
+                data={
+                    **data,
+                    "repetition_rules": invalid,
+                },
+            ).status_code
+            == 422
+        )
+
+
 def create_blank_pdf() -> bytes:
     buffer = BytesIO()
 

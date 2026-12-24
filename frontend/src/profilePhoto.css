@@ -1,0 +1,47 @@
+.cv-photo-control { margin-bottom:18px; }
+.cv-photo-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.cv-photo-row > img,.cv-photo-placeholder {
+  width:48px; height:56px; flex-shrink:0; object-fit:cover;
+  border:1px solid var(--border); border-radius:0;
+}
+.cv-photo-placeholder { display:grid;place-items:center;background:var(--soft);color:var(--muted); }
+.cv-photo-row p { flex:1; min-width:90px; margin:0; color:var(--muted); font:400 12px/1.5 var(--display); }
+.cv-photo-actions { display:flex;align-items:center;gap:4px; }
+.cv-photo-control svg { display:block;width:20px;height:20px; }
+.tools .cv-photo-control button,.cv-photo-dialog button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-width:32px;min-height:34px;margin:0;padding:7px;
+  color:var(--text);background:var(--paper);border:1px solid var(--border);
+  border-radius:0;box-shadow:none;font:600 12px/1.3 var(--display);cursor:pointer;
+}
+.tools .cv-photo-actions button[aria-label] { border-color:transparent;background:transparent; }
+.tools .cv-photo-control button.cv-photo-placeholder {
+  display:grid;place-items:center;width:48px;height:56px;min-width:48px;
+  padding:0;background:var(--soft);color:var(--muted);
+}
+.tools .cv-photo-actions button[aria-label="Delete photo"] { color:#a52a46; }
+.tools .cv-photo-actions button:hover,.cv-photo-dialog button:hover { background:var(--soft); }
+.cv-photo-control button:focus-visible,.cv-photo-dialog button:focus-visible { outline:2px solid var(--primary);outline-offset:2px; }
+.cv-photo-dialog {
+  width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;
+  padding:22px;border:1px solid var(--rule);border-radius:0;
+  color:var(--text);background:var(--paper);box-shadow:6px 6px 0 #cbd6e5;
+  font:400 13px/1.5 var(--display);
+}
+.cv-photo-dialog::backdrop { background:#15243e70;backdrop-filter:blur(3px); }
+.cv-photo-dialog-heading { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--rule); }
+.cv-photo-dialog h2 { margin:0;font:650 16px/1.3 var(--mono); }
+.cv-photo-stage { display:grid;place-items:center;overflow:hidden;min-height:220px;padding:12px;background-color:var(--soft);background-image:linear-gradient(#bacce140 1px,transparent 1px),linear-gradient(90deg,#bacce140 1px,transparent 1px);background-size:16px 16px; }
+.cv-photo-stage img { display:block;max-width:100%;border:1px solid var(--border);border-radius:0;background:#fff; }
+.cv-photo-dialog .cv-photo-replace { margin-top:10px; }
+.cv-photo-fit { margin:18px 0;border:0;padding:0; }
+.cv-photo-fit legend { margin-bottom:6px;color:var(--muted);font-weight:600; }
+.cv-photo-fit button { min-width:90px; }
+.cv-photo-dialog button[aria-pressed="true"] { color:var(--primary);background:var(--soft);border-color:var(--primary); }
+.cv-photo-dialog .cv-number-control { margin-top:14px; }
+.cv-photo-dialog .cv-number-stepper { border-radius:0; }
+.cv-photo-dialog .cv-number-stepper button { min-width:0;padding:0;min-height:34px;border:0;background:var(--soft);color:var(--primary);font:700 18px var(--mono); }
+.cv-photo-ratios { display:flex;flex-wrap:wrap;gap:6px;margin-top:12px; }
+.cv-photo-dialog-actions { display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px;padding-top:16px;border-top:1px solid var(--rule); }
+.cv-photo-dialog .cv-photo-dialog-actions button:last-child { background:var(--primary);color:white;border-color:var(--primary); }
+.cv-photo-dialog button:disabled { opacity:.5;cursor:default; }

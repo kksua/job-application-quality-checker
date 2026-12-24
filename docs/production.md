@@ -27,7 +27,7 @@
 - Costs assume [GPT-6 Luna standard pricing](https://developers.openai.com/api/docs/models/gpt-6-luna) of $0.10 per million input tokens and $0.50 per million output tokens. Unknown models fail closed. Review the allowlist, pricing and reservation size together before changing models. Monitor provider invoices separately. The app cannot cap use from other services, taxes, price changes or Redis data loss.
 - Missing configuration or Redis outages pause paid requests. HTTP 429 indicates a daily limit. HTTP 503 means live AI is unavailable. Use AI_ENABLED=false and redeploy to stop paid calls, or disable the dedicated key immediately at the provider. Keep Redis counters intact.
 - The frontend asks for permission before the first AI request per page load. CV text and job details may contain personal data. Chat excludes the structured personal information block and uses only the last eight messages. Requests set store=false. [Provider abuse monitoring](https://developers.openai.com/api/docs/guides/your-data) may still apply.
-- The V1 frontend runs as a guest. CV edits are temporary. Export before leaving or reloading. The app leaves previous IndexedDB libraries untouched.
+- For optional email and Google sign-in, follow the [Supabase setup](accounts.md) and add both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to Production. Run the [My CVs migration](accounts.md#set-up-my-cvs) once per project before releasing the dashboard. Verify access with two accounts. Guest edits remain temporary. The app leaves previous IndexedDB libraries untouched.
 
 
 ## Original PDF processing

@@ -108,13 +108,17 @@ export async function converseAboutCv<
   reply: string;
   cv: T;
 }> {
+  const original = "personalInfo" in cv ? cv as StructuredCv : undefined;
+  const requestCv = original
+    ? {...original,personalInfo:{...original.personalInfo,photoUrl:null}}
+    : cv;
   const response = await aiFetch(`${API_BASE_URL}/api/tailoring/conversation`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      structured_cv: cv,
+      structured_cv: requestCv,
       job_description: jobDescription,
       messages: messages.slice(-8),
     }),
@@ -134,6 +138,11 @@ export async function converseAboutCv<
 
   return {
     reply: data.reply,
-    cv: data.structured_cv,
+    cv: (original && "personalInfo" in data.structured_cv
+      ? {...data.structured_cv,personalInfo:{
+          ...(data.structured_cv as StructuredCv).personalInfo,
+          photoUrl:original.personalInfo.photoUrl,
+        }}
+      : data.structured_cv) as T,
   };
 }

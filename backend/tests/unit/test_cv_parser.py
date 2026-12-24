@@ -884,3 +884,246 @@ def test_parse_cv_text_extracts_remaining_structured_sections() -> None:
     assert len(result.certifications) == 1
     assert result.certifications[0].name == "AWS Certified Cloud Practitioner"
     assert result.certifications[0].issuer == "Amazon Web Services"
+
+
+def test_singular_project_keeps_maya_project_out_of_experience() -> None:
+    text = """MAYA PERERA
+Junior Full-Stack Developer
+Paris, France
+maya.perera@example.com
+
+SUMMARY
+Junior developer with a software engineering degree and six months
+of internship experience building web applications.
+
+EXPERIENCE
+Full-Stack Developer Intern | SupportFlow | February–July 2026
+- Developed React and TypeScript interfaces for a customer support platform.
+- Built and maintained Python FastAPI REST endpoints.
+- Designed PostgreSQL queries and database migrations.
+- Reduced a slow endpoint's response time from 2.4 seconds to 0.9 seconds.
+- Added pytest API tests and React Testing Library component tests.
+- Investigated bugs with designers and a product manager.
+- Used Git branches and pull requests for code reviews.
+
+PROJECT
+Support Assistant | September–November 2026
+- Built a React frontend and FastAPI backend.
+- Integrated an LLM API to draft support responses.
+- Containerised the application with Docker.
+- Configured automated tests using GitHub Actions.
+
+EDUCATION
+Software Engineering Degree | 2026
+
+SKILLS
+React, TypeScript, Python, FastAPI, PostgreSQL, SQL, REST APIs,
+Git, pytest, Docker, GitHub Actions
+
+LANGUAGES
+English C1
+French B2"""
+    assert detect_section("PROJECT") == "projects"
+    assert detect_section("Projects") == "projects"
+    cv = parse_cv_text(text)
+    assert len(cv.experience) == 1
+    assert cv.experience[0].job_title == "Full-Stack Developer Intern"
+    assert len(cv.experience[0].bullets) == 7
+    assert len(cv.projects) == 1
+    assert cv.projects[0].name == "Support Assistant"
+    assert len(cv.projects[0].bullets) == 4
+    assert cv.projects[0].dates.start_date == "September 2026"
+    assert cv.projects[0].dates.end_date == "November 2026"
+    assert len(cv.skill_groups) == 1
+    assert cv.skill_groups[0].skills == [
+        "React",
+        "TypeScript",
+        "Python",
+        "FastAPI",
+        "PostgreSQL",
+        "SQL",
+        "REST APIs",
+        "Git",
+        "pytest",
+        "Docker",
+        "GitHub Actions",
+    ]
+    assert len(cv.education) == 1
+    assert "Software Engineering Degree" in cv.education[0].degree
+    assert cv.summary and cv.summary.startswith("Junior developer")
+    assert len(cv.languages) == 2
+
+
+def test_leo_dates_and_lowercase_location_are_not_part_of_company() -> None:
+    text = """LEO MARTIN
+Junior Frontend Developer
+Paris, France
+
+SUMMARY
+Frontend developer with four months of internship experience.
+
+EXPERIENCE
+Frontend Developer Intern | WebStudio | March–June 2026 | paris,France
+- Built React and TypeScript interfaces for an appointment booking website.
+- Integrated existing REST APIs.
+- Fixed responsive layout issues and browser compatibility bugs.
+- Used Git and participated in code reviews.
+
+PROJECT
+Booking Dashboard | 2026
+- Developed a React dashboard with a Node.js and Express backend.
+- Stored booking data in MongoDB.
+- Added basic Jest unit tests.
+
+EDUCATION
+Bachelor's Degree in Computer Science | 2026
+
+SKILLS
+React, TypeScript, JavaScript, Node.js, Express, MongoDB, Git, Jest
+
+LANGUAGES
+English B2
+French native"""
+    cv = parse_cv_text(text)
+    assert len(cv.experience) == 1
+    experience = cv.experience[0]
+    assert experience.job_title == "Frontend Developer Intern"
+    assert experience.company == "WebStudio"
+    assert experience.location == "paris, France"
+    assert experience.dates.start_date == "March 2026"
+    assert experience.dates.end_date == "June 2026"
+    assert len(experience.bullets) == 4
+    assert len(cv.projects) == 1
+    assert cv.projects[0].name == "Booking Dashboard"
+    assert cv.projects[0].dates.start_date == "2026"
+    assert len(cv.projects[0].bullets) == 3
+    assert len(cv.education) == 1
+    assert len(cv.skill_groups[0].skills) == 8
+    assert len(cv.languages) == 2
+
+
+def test_experience_full_year_dates_on_combined_header() -> None:
+    cv = parse_cv_text(
+        "EXPERIENCE\nDeveloper | WebStudio | March 2025 – June 2026 | Paris, France\n"
+        "- Built interfaces."
+    )
+    assert cv.experience[0].company == "WebStudio"
+    assert cv.experience[0].location == "Paris, France"
+    assert cv.experience[0].dates.start_date == "March 2025"
+    assert cv.experience[0].dates.end_date == "June 2026"
+
+
+def test_education_year_and_location_do_not_become_institution() -> None:
+    result = parse_cv_text(
+        "EDUCATION\nBachelor's Degree in Computer Science | 2026 | paris, france"
+    )
+    assert len(result.education) == 1
+    item = result.education[0]
+    assert item.degree == "Bachelor's Degree in Computer Science"
+    assert item.institution == ""
+    assert item.field_of_study == "Computer Science"
+    assert item.location == "paris, france"
+    assert item.dates.start_date == "2026"
+    assert item.dates.end_date is None
+    assert item.description is None
+
+
+def test_education_inline_institution_dates_and_location() -> None:
+    result = parse_cv_text(
+        "EDUCATION\nBachelor of Computer Science | Example University | "
+        "2023–2026 | paris,France\n- Coursework in algorithms."
+    )
+    item = result.education[0]
+    assert item.institution == "Example University"
+    assert item.dates.start_date == "2023"
+    assert item.dates.end_date == "2026"
+    assert item.location == "paris, France"
+    assert item.description is None
+    assert item.details == ["Coursework in algorithms."]
+
+
+def test_degree_only_entries_keep_metadata_and_separate_degrees() -> None:
+    result = parse_cv_text(
+        "EDUCATION\nBachelor of Science | 2024\nMaster of Computer Science | 2026"
+    )
+    assert len(result.education) == 2
+    assert [item.institution for item in result.education] == ["", ""]
+    assert [item.dates.start_date for item in result.education] == ["2024", "2026"]
+
+
+def test_supipi_education_awards_and_multiline_languages_stay_separate() -> None:
+    text = """SUPIPI AMARAJEEVA
+Engineering Graduate/ UI, Frontend Development Apprenticeship
+Paris, France
+SUMMARY
+Engineering graduate and incoming MSc International Marketing student at ISC Paris.
+EDUCATION
+ISC Paris
+MSc International Marketing
+Admitted to fast-track MSc programme
+Paris, France · February 2027 – September 2027
+ESIGELEC
+Digital Service Engineering
+Engineering Degree
+Rouen, France · 2022 – 2026
+CERTIFICATES & AWARDS
+Med’ing Hackathon, 3rd Place
+September 2024
+• Built a speech-to-text solution with Python and Docker, achieving a 97.4% F1 score.
+LANGUAGES
+English
+B2 (TOEIC 915/990)
+French
+B2 (TCF 435/699)"""
+    cv = parse_cv_text(text)
+    assert len(cv.education) == 2
+    first, second = cv.education
+    assert first.institution == "ISC Paris"
+    assert first.degree == "MSc International Marketing"
+    assert first.description == "Admitted to fast-track MSc programme"
+    assert first.location == "Paris, France"
+    assert first.dates.start_date == "February 2027"
+    assert first.dates.end_date == "September 2027"
+    assert second.institution == "ESIGELEC"
+    assert second.degree == "Digital Service Engineering"
+    assert second.description == "Engineering Degree"
+    assert second.location == "Rouen, France"
+    assert second.dates.start_date == "2022"
+    assert second.dates.end_date == "2026"
+    assert len(cv.awards) == 1
+    assert "Hackathon" in cv.awards[0].title
+    assert cv.awards[0].organization is None
+    assert cv.awards[0].date == "2024"
+    assert len(cv.awards[0].bullets) == 1
+    assert cv.certifications == []
+    assert len(cv.languages) == 2
+    assert [
+        (item.language, item.proficiency, item.certification, item.score)
+        for item in cv.languages
+    ] == [
+        ("English", "B2", "TOEIC", "915/990"),
+        ("French", "B2", "TCF", "435/699"),
+    ]
+
+
+def test_inline_language_levels_and_standalone_levels_are_not_language_names() -> None:
+    cv = parse_cv_text("LANGUAGES\nB2\nEnglish C1\nFrench native\nSinhala\nNative")
+    assert [(item.language, item.proficiency) for item in cv.languages] == [
+        ("English", "C1"),
+        ("French", "native"),
+        ("Sinhala", "Native"),
+    ]
+
+
+def test_mixed_credential_heading_splits_awards_and_certifications() -> None:
+    cv = parse_cv_text(
+        "EDUCATION\nExample University\nBachelor of Science\n2022–2026\n"
+        "CERTIFICATES & AWARDS\nPython Developer Certificate\nSeptember 2024\n"
+        "Med’ing Hackathon, 3rd Place\nOctober 2024\n- Built a prototype."
+    )
+    assert len(cv.education) == 1
+    assert len(cv.certifications) == 1
+    assert cv.certifications[0].name == "Python Developer Certificate"
+    assert cv.certifications[0].issuer is None
+    assert len(cv.awards) == 1
+    assert "Hackathon" in cv.awards[0].title

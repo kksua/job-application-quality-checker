@@ -2,8 +2,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.experience import ExperienceRelevanceResult, ExperienceRules
+from app.schemas.location import LocationEligibilityResult
+from app.schemas.repetition import RepetitionRules, RepetitionWarning
+
 
 class AnalysisRequest(BaseModel):
+    experience_rules: ExperienceRules | None = None
+    repetition_rules: RepetitionRules | None = None
     cv_text: str = Field(
         min_length=20,
         max_length=30000,
@@ -25,6 +31,18 @@ class AtsIssueResponse(BaseModel):
     category: str
     severity: Literal["low", "medium", "high"]
     message: str
+    passages: list[str] = Field(default_factory=list)
+
+
+class QuantifiedEvidenceResponse(BaseModel):
+    text: str
+    kind: Literal["outcome", "scope"]
+
+
+class BulletEvidenceResponse(BaseModel):
+    bullet: str
+    quantification: Literal["outcome", "scope", "none"]
+    evidence: list[QuantifiedEvidenceResponse]
 
 
 class CriterionScoreResponse(BaseModel):
@@ -40,15 +58,28 @@ class ScoreBreakdownResponse(BaseModel):
     location_eligibility: CriterionScoreResponse
 
 
-class AnalysisResponse(BaseModel):
-    matching_skills: list[str]
-    missing_skills: list[str]
+class CvReviewRequest(BaseModel):
+    cv_text: str = Field(min_length=20, max_length=30000)
+    repetition_rules: RepetitionRules | None = None
+
+
+class CvReviewResponse(BaseModel):
     vague_phrases: list[str]
     repeated_words: dict[str, int]
+    repetition_warnings: list[RepetitionWarning] = Field(default_factory=list)
     bullet_issues: list[BulletIssueResponse]
+    bullet_evidence: list[BulletEvidenceResponse] = Field(default_factory=list)
     ats_readiness_score: int
     ats_issues: list[AtsIssueResponse]
+    contact_issues: list[AtsIssueResponse] = Field(default_factory=list)
     ats_passed_checks: list[str]
+
+
+class AnalysisResponse(CvReviewResponse):
+    location_assessment: LocationEligibilityResult | None = None
+    experience_assessment: ExperienceRelevanceResult | None = None
+    matching_skills: list[str]
+    missing_skills: list[str]
     match_score: int
     score_breakdown: ScoreBreakdownResponse
 

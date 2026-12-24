@@ -139,3 +139,80 @@ def test_cv_parse_endpoint_extracts_realistic_full_cv() -> None:
     assert result["certifications"][0]["issuer"] == "Amazon Web Services"
     assert result["certifications"][0]["date"] == "2026"
     assert result["certifications"][0]["credential_id"] == "ABC-123"
+
+
+def test_cv_parse_endpoint_separates_inline_experience_metadata() -> None:
+    response = client.post(
+        "/api/cv/parse",
+        json={
+            "cv_text": (
+                "LEO MARTIN\nJunior Frontend Developer\nParis, France\n"
+                "EXPERIENCE\n"
+                "Frontend Developer Intern | WebStudio | "
+                "March–June 2026 | paris,France\n"
+                "- Built React interfaces.\nPROJECT\nBooking Dashboard | 2026\n"
+                "- Added Jest tests."
+            ),
+            "job_description": "Frontend developer with React experience.",
+        },
+    )
+    assert response.status_code == 200
+    cv = response.json()
+    assert cv["experience"][0]["company"] == "WebStudio"
+    assert cv["experience"][0]["location"] == "paris, France"
+    assert cv["experience"][0]["dates"] == {
+        "start_date": "March 2026",
+        "end_date": "June 2026",
+    }
+    assert cv["projects"][0]["name"] == "Booking Dashboard"
+    assert cv["projects"][0]["dates"]["start_date"] == "2026"
+
+
+def test_cv_parse_endpoint_keeps_education_metadata_out_of_institution() -> None:
+    response = client.post(
+        "/api/cv/parse",
+        json={
+            "cv_text": (
+                "LEO MARTIN\nJunior Frontend Developer\n"
+                "EDUCATION\nBachelor's Degree in Computer Science | "
+                "2026 | paris, france"
+            ),
+            "job_description": "Frontend developer with React experience.",
+        },
+    )
+    assert response.status_code == 200
+    education = response.json()["education"][0]
+    assert education["institution"] == ""
+    assert education["degree"] == "Bachelor's Degree in Computer Science"
+    assert education["field_of_study"] == "Computer Science"
+    assert education["location"] == "paris, france"
+    assert education["dates"] == {"start_date": "2026", "end_date": None}
+
+
+def test_cv_parse_endpoint_pairs_language_levels_and_bounds_education() -> None:
+    response = client.post(
+        "/api/cv/parse",
+        json={
+            "cv_text": (
+                "EDUCATION\nISC Paris\nMSc International Marketing\n"
+                "Admitted to fast-track MSc programme\n"
+                "Paris, France · February 2027 – September 2027\n"
+                "ESIGELEC\nDigital Service Engineering\nEngineering Degree\n"
+                "Rouen, France · 2022 – 2026\n"
+                "CERTIFICATES & AWARDS\nMed’ing Hackathon, 3rd Place\n"
+                "September 2024\n- Built a speech-to-text solution.\n"
+                "LANGUAGES\nEnglish\nB2 (TOEIC 915/990)\n"
+                "French\nB2 (TCF 435/699)"
+            ),
+            "job_description": "UI apprenticeship with React and TypeScript.",
+        },
+    )
+    assert response.status_code == 200
+    cv = response.json()
+    assert [entry["institution"] for entry in cv["education"]] == [
+        "ISC Paris",
+        "ESIGELEC",
+    ]
+    assert len(cv["awards"]) == 1
+    assert [item["language"] for item in cv["languages"]] == ["English", "French"]
+    assert [item["score"] for item in cv["languages"]] == ["915/990", "435/699"]

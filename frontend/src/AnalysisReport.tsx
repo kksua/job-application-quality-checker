@@ -1,3 +1,7 @@
+import {splitAnalysisIssues} from "./analysisCategories";
+import {reviewSuggestionGroup,type SuggestionGroup,type CvHighlightRequest} from "./workspaceEvents";
+import {RepetitionNote} from "./RepetitionNote";
+import {HighlightCvButton} from "./HighlightCvButton";
 import type { AnalysisResponse } from "./types/analysis";
 
 function Meter({ value }: { value: number }) {
@@ -31,11 +35,17 @@ function Metric({
 export function AnalysisReport({
   result: r,
   onRun,
+  updated = false,
+  review,
 }: {
   result: AnalysisResponse;
   onRun: () => void;
+  updated?: boolean;
+  review?: AnalysisResponse;
 }) {
   const breakdown = r.score_breakdown;
+  const checks=review??r;
+  const {ats,contact}=splitAnalysisIssues(checks);
   const criteria = [
     { label: "Technical Skills", value: breakdown.technical_skills },
     { label: "Experience Relevance", value: breakdown.experience_relevance },
@@ -46,51 +56,15 @@ export function AnalysisReport({
     },
     { label: "Location & Eligibility", value: breakdown.location_eligibility },
   ];
-  const repeated = Object.entries(r.repeated_words).sort((a, b) => b[1] - a[1]);
-  const issues = [
-    {
-      name: "Repeated words",
-      hint: "Vary overused words",
-      count: repeated.length,
-      details: repeated.map(([word, count]) => (
-        <li key={word}>
-          {word} · {count} times
-        </li>
-      )),
-    },
-    {
-      name: "Bullet issues",
-      hint: "Check action verbs and outcomes",
-      count: r.bullet_issues.length,
-      details: r.bullet_issues.map((item, i) => (
-        <li key={i}>
-          <strong>{item.bullet}</strong>
-          {item.issues.map((issue) => (
-            <p key={issue}>{issue}</p>
-          ))}
-        </li>
-      )),
-    },
-    {
-      name: "ATS issues",
-      hint: "Review structure and missing details",
-      count: r.ats_issues.length,
-      details: r.ats_issues.map((issue, i) => (
-        <li key={i}>
-          <strong>
-            {issue.category} · {issue.severity}
-          </strong>
-          <p>{issue.message}</p>
-        </li>
-      )),
-    },
-    {
-      name: "Vague phrases",
-      hint: "Replace general claims with specifics",
-      count: r.vague_phrases.length,
-      details: r.vague_phrases.map((phrase) => <li key={phrase}>{phrase}</li>),
-    },
-  ].sort((a, b) => b.count - a.count);
+  const repetition=checks.repetition_warnings??[];
+  const issues: {name:string;hint:string;count:number;group:SuggestionGroup}[] = [
+    ...(checks.repetition_warnings!==undefined?[{name:"Repetition review",hint:"Optional wording and possible duplicated content",count:repetition.length,group:"repetition" as const}]:[]),
+    {name:"Bullet issues",hint:"Check action verbs and outcomes",count:checks.bullet_issues.length,group:"bullet"},
+    {name:"ATS issues",hint:"Review structure and missing details",count:ats.length,group:"ats"},
+    {name:"Vague phrases",hint:"Replace general claims with specifics",count:checks.vague_phrases.length,group:"vague"},
+    {name:"Contact details",hint:"Low priority · Optional contact information",count:contact.length,group:"contact"},
+  ];
+  issues.sort((a,b)=>Number(a.group==="contact")-Number(b.group==="contact")||b.count-a.count);
   const verdict =
     r.match_score >= 80
       ? "Strong match."
@@ -101,7 +75,7 @@ export function AnalysisReport({
     <div className="report">
       <div className="report-top">
         <div>
-          <p className="kicker">Analysis complete</p>
+          <p className="kicker">{updated ? "Updated analysis" : "Analysis complete"}</p>
           <h2>
             {verdict} <span>{r.match_score}%</span> job match.
           </h2>
@@ -154,25 +128,13 @@ export function AnalysisReport({
         <section>
           <h3>What to fix next</h3>
           {issues.map((item) => (
-            <details
-              className="finding"
-              key={item.name}
-              id={"fix-" + item.name.split(" ")[0]}
-            >
-              <summary>
-                <b className={!item.count ? "passed" : ""}>{item.count}</b>
-                <span>
-                  {item.name}
-                  <small>{item.count ? item.hint : "Passed"}</small>
-                </span>
-                <i aria-hidden="true">{item.count ? "Review" : "✓"}</i>
-              </summary>
-              {item.count ? (
-                <ul>{item.details}</ul>
-              ) : (
-                <p>No {item.name.toLowerCase()} detected.</p>
-              )}
-            </details>
+            <div className="finding" key={item.name} id={"fix-"+item.group}>
+              <div className="finding-summary">
+                <b className={!item.count?"passed":""}>{item.count}</b>
+                <span>{item.name}<small>{item.count?item.hint:"Passed"}</small></span>
+                {item.count?<button type="button" className="finding-review" aria-label={`Review ${item.name.toLowerCase()}`} onClick={()=>reviewSuggestionGroup(item.group)}>Review</button>:<i aria-label="Passed">✓</i>}
+              </div>
+            </div>
           ))}
           <details className="passed-listing">
             <summary>Passed checks ({r.ats_passed_checks.length})</summary>
@@ -206,61 +168,36 @@ export function AnalysisReport({
 }
 
 export function Suggestions({ result: r }: { result: AnalysisResponse }) {
-  const [repeat] = Object.entries(r.repeated_words).sort((a, b) => b[1] - a[1]);
-  const items = [
-    repeat && {
-      label: "Repeated word",
-      text:
-        "“" +
-        repeat[0] +
-        "” appears " +
-        repeat[1] +
-        " times. Check where another word would be clearer.",
-      id: "Repeated",
-    },
-    r.bullet_issues[0] && {
-      label: "Bullet",
-      text: r.bullet_issues[0].issues[0],
-      id: "Bullet",
-    },
-    r.ats_issues[0] && {
-      label: "ATS",
-      text: r.ats_issues[0].message,
-      id: "ATS",
-    },
-    r.vague_phrases[0] && {
-      label: "Vague phrase",
-      text: "Make “" + r.vague_phrases[0] + "” more specific.",
-      id: "Vague",
-    },
-  ]
-    .filter(Boolean)
-    .slice(0, 3);
-  return items.length ? (
+  const repetition=r.repetition_warnings??[];
+  const {ats,contact}=splitAnalysisIssues(r);
+  const groupedBullets=new Map<string,string[]>();
+  for(const item of r.bullet_issues){for(const issue of item.issues){
+    const group=groupedBullets.get(issue)??[];group.push(item.bullet);groupedBullets.set(issue,group);
+  }}
+  const atsSection=(message:string)=>/email|phone|contact|name/i.test(message)?"header"
+    :/skills/i.test(message)?"skills":/education/i.test(message)?"education"
+    :/experience/i.test(message)?"experience":/summary|profile/i.test(message)?"profile":undefined;
+  const items: ({id:string;group:SuggestionGroup;category:string;label:string;message:string;count?:number;target?:string}&Omit<CvHighlightRequest,"text">)[] = [
+    ...Array.from(groupedBullets,([message,texts],index)=>({id:`bullet-${index}`,group:"bullet" as const,category:"Bullet",label:"Bullet",message,texts,mode:"bullets" as const,count:texts.length})),
+    ...ats.map((issue,index)=>({id:`ats-${index}`,group:"ats" as const,category:"ATS",label:"ATS",message:issue.message,texts:issue.passages,section:atsSection(issue.message),mode:"text" as const})),
+    ...r.vague_phrases.map((phrase,index)=>({id:`vague-${index}`,group:"vague" as const,category:"Vague",label:"Vague phrase",message:phrase,target:phrase,mode:"text" as const})),
+    ...contact.map((issue,index)=>({id:`contact-${index}`,group:"contact" as const,category:"Contact",label:"Contact details",message:issue.message,section:"header",mode:"text" as const})),
+  ];
+  return items.length||repetition.length||r.repetition_warnings===undefined ? (
     <>
-      <h3 className="kicker">Suggestions · {items.length}</h3>
+      {r.repetition_warnings===undefined&&<p className="repetition-help">Re-run analysis for context-aware repetition checks.</p>}
+      {repetition.map(warning=><RepetitionNote key={warning.id} warning={warning}/>)}
       {items.map(
         (item) =>
           item && (
-            <article className="tip" key={item.id}>
-              <span>{item.label}</span>
-              <p>{item.text}</p>
-              <button
-                onClick={() => {
-                  const row = document.getElementById(
-                    "fix-" + item.id,
-                  ) as HTMLDetailsElement | null;
-                  if (row) {
-                    row.open = true;
-                    row.scrollIntoView({ block: "center" });
-                  }
-                }}
-              >
-                Review
-              </button>
+            <article className="tip" data-suggestion-group={item.group} data-category={item.category} key={item.id}>
+              <div className="note-header"><span className="note-category">{item.label}</span>
+                <HighlightCvButton label={item.label} text={item.target} texts={item.texts} mode={item.mode} section={item.section}/>
+              </div>
+              <p>{item.message}</p>{item.group==="contact"&&<small className="suggestion-count">Low priority</small>}{item.count!==undefined&&<small className="suggestion-count">{item.count} {item.count===1?"bullet":"bullets"}</small>}
             </article>
           ),
       )}
     </>
-  ) : null;
+  ) : <p className="workspace-no-notes">No priority issues found. You can still refine your CV with Emma.</p>;
 }

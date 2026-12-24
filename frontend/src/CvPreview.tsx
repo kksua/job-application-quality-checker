@@ -1,6 +1,15 @@
+import {ProfilePhoto} from "./ProfilePhoto";
+import {getPhotoSettings} from "./photoSettings";
+import {DateRangeEditor} from "./DateRangeEditor";
+import {DATE_FORMATS,DateFormatContext,displayDate,displayRange,type DateFormat} from "./dateFormat";
+import { NumberControl } from "./NumberControl";
+import "./blueProfessional.css";
+import { askConfirmation } from "./confirmation";
 import {CV_TEMPLATES,type CvTemplate} from "./templates"
 import {
   Fragment,
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -42,6 +51,10 @@ export interface Layout {
   fontSize: number;
   lineSpacing: number;
   linkedProjectTitles: number[];
+  bodyFontSize?: number;
+  headingFontSize?: number;
+  fontFamily?: "Arial" | "Georgia" | "Verdana";
+  dateFormat?:DateFormat;
 }
 
 interface CvPreviewProps {
@@ -53,6 +66,10 @@ interface CvPreviewProps {
   cv: StructuredCv;
   onCvChange: (cv: StructuredCv) => void;
   controlsHost?: HTMLDivElement | null;
+  controlsOnly?: boolean;
+  historyActions?: React.ReactNode;
+  onOriginal?:()=>void;
+  onSelectTemplate?:(template:CvTemplate)=>void;
   onRewriteBullet?: (request: BulletRewriteRequest) => Promise<string>;
 }
 
@@ -90,35 +107,6 @@ function moveEntry<T>(items: T[], fromIndex: number, toIndex: number): T[] {
 interface CvEntryDragState {
   collectionId: string;
   index: number;
-}
-
-function CvEditorItemActions({
-  index,
-  onDelete,
-}: {
-  index: number;
-  onDelete: () => void;
-}) {
-  return (
-    <div
-      className="cv-editor-item-actions"
-      onClick={(event) => event.stopPropagation()}
-    >
-      <button
-        aria-label={`Delete item ${index + 1}`}
-        className="cv-editor-item-delete"
-        onClick={(event) => {
-          event.preventDefault();
-          onDelete();
-        }}
-        type="button"
-      >
-        <svg aria-hidden="true" viewBox="0 0 20 20">
-          <path d="M4 6h12M8 6V4h4v2m3 0-.7 10H5.7L5 6m3 3v4m4-4v4" />
-        </svg>
-      </button>
-    </div>
-  );
 }
 
 function CvEditorSkillChips({
@@ -212,6 +200,13 @@ const SECTION_LABELS = Object.fromEntries(
   CV_SECTIONS.map(({ id, label }) => [id, label]),
 ) as Record<CvSectionId, string>;
 
+const BLUE_ORDER: CvSectionId[] = [
+  "profile", "skills", "experience", "projects", "education",
+  "languages", "certifications", "awards",
+];
+function templateOrder(template: CvTemplate) {
+  return template === "blue-professional" ? BLUE_ORDER : CV_SECTIONS.map(({id})=>id);
+}
 const TEMPLATES_WITH_SIDEBAR = new Set<CvTemplate>([
   "modern",
   "executive",
@@ -374,6 +369,7 @@ function normalizeDates(value: unknown): DateRange {
   return {
     startDate: textOrNull(source.startDate),
     endDate: textOrNull(source.endDate),
+    ...(typeof source.customText==="string"?{customText:source.customText}:{}),
   };
 }
 
@@ -392,6 +388,9 @@ function normalizeStructuredCv(cv: StructuredCv): StructuredCv {
       github: textOrNull(personalInfo.github),
       portfolio: textOrNull(personalInfo.portfolio),
       photoUrl: textOrNull(personalInfo.photoUrl),
+      ...(personalInfo.photoSettings ? {photoSettings:getPhotoSettings(personalInfo.photoSettings)} : {}),
+      ...Object.fromEntries(["linkedinLabel","githubLabel","portfolioLabel"]
+        .filter(key=>typeof personalInfo[key]==="string").map(key=>[key,personalInfo[key]])),
     },
     headline: textOrNull(source.headline),
     summary: textOrNull(source.summary),
@@ -432,6 +431,7 @@ function normalizeStructuredCv(cv: StructuredCv): StructuredCv {
         bullets: listOfText(entry.bullets),
         technologies: listOfText(entry.technologies),
         url: textOrNull(entry.url),
+        ...(typeof entry.urlLabel==="string"?{urlLabel:entry.urlLabel}:{}),
       };
     }),
     skillGroups: listOfObjects(source.skillGroups, (item) => {
@@ -478,17 +478,7 @@ function normalizeStructuredCv(cv: StructuredCv): StructuredCv {
   };
 }
 
-function formatDateRange(dates: DateRange): string | null {
-  if (!dates.startDate) {
-    return null;
-  }
-
-  if (!dates.endDate) {
-    return dates.startDate;
-  }
-
-  return `${dates.startDate} - ${dates.endDate}`;
-}
+const formatDateRange=displayRange;
 
 function parseDateRangeValue(value: string): DateRange {
   const [startDate, endDate] = value.split(" - ", 2);
@@ -509,25 +499,10 @@ interface TextFormat {
   list: ListStyle;
 }
 
-type EditorUndoState =
-  | { type: "cv"; value: StructuredCv }
-  | {
-      type: "delete";
-      value: { cv: StructuredCv; hiddenSections: CvSectionId[] };
-    }
-  | { type: "hidden"; value: CvSectionId[] }
-  | { type: "order"; value: CvSectionId[] }
-  | { type: "titles"; value: Record<CvSectionId, string> }
-  | { type: "wide"; value: CvSectionId[] }
-  | { type: "template"; value: CvTemplate }
-  | {
-      type: "design";
-      value: { sidebarWidth: number; fontSize: number; lineSpacing: number };
-    }
-  | {
-      type: "placements";
-      value: Record<CvSectionId, SectionPlacement>;
-    };
+interface EditorHistory {
+  cv: StructuredCv;
+  layout: Layout;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -1050,10 +1025,8 @@ function CvEditorBulletList({
   preserveListType?: boolean;
 }) {
   return (
-    <fieldset className="cv-editor-description">
-      <legend>{label}</legend>
       <CvEditorRichField
-        label={`${label} bullets`}
+        label={label}
         defaultList={listTypeForBullets(bullets)}
         onChange={(value) =>
           onChange(
@@ -1065,9 +1038,13 @@ function CvEditorBulletList({
         showListMarkers
         value={bullets.join("\n")}
       />
-    </fieldset>
   );
 }
+
+const EntryNavigation = createContext<{
+  selected?: string;
+  select: (key?: string) => void;
+}>({select:()=>{}});
 
 function CvEditorEntryCard({
   ariaLabel,
@@ -1092,6 +1069,8 @@ function CvEditorEntryCard({
   subtitle: string;
   title: string;
 }) {
+  const navigation=useContext(EntryNavigation);
+  const entryKey=collectionId+":"+index;
   const [isDragging, setIsDragging] = useState(false);
 
   function startEntryDrag(event: DragEvent<HTMLElement>): void {
@@ -1136,83 +1115,25 @@ function CvEditorEntryCard({
     setIsDragging(false);
   }
 
-  return (
-    <details
-      className={`cv-editor-entry-card ${isDragging ? "dragging" : ""}`}
-      data-drag-key={`${collectionId}:${index}`}
-      draggable
-      onDragEnd={endEntryDrag}
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-      }}
-      onDragStart={(event) => {
-        if (
-          event.target instanceof Element &&
-          event.target.closest(
-            "input, textarea, button:not(.cv-editor-item-drag), [contenteditable='true'], .cv-rich-text-editor",
-          )
-        ) {
-          event.preventDefault();
-          return;
-        }
-        startEntryDrag(event);
-      }}
-      onDrop={dropEntry}
-    >
-      <summary
-        aria-label={ariaLabel}
-        data-drag-key={`${collectionId}:${index}`}
-        draggable
-        onDragOver={(event) => {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-        }}
-        onDragStart={(event) => {
-          if (
-            event.target instanceof Element &&
-            event.target.closest("button:not(.cv-editor-item-drag)")
-          ) {
-            event.preventDefault();
-            return;
-          }
-          startEntryDrag(event);
-        }}
-        onDrop={dropEntry}
-        onDragEnd={endEntryDrag}
-        role="button"
-      >
-        <button
-          aria-label={`Drag item ${index + 1}`}
-          className="cv-editor-item-drag"
-          draggable
-          onClick={(event) => event.preventDefault()}
-          onDragEnd={endEntryDrag}
-          onDragStart={startEntryDrag}
-          type="button"
-        >
-          <svg aria-hidden="true" viewBox="0 0 16 20">
-            {[3, 8, 13].map((x) =>
-              [4, 8, 12].map((y) => (
-                <circle cx={x} cy={y} key={`${x}-${y}`} r="1.5" />
-              )),
-            )}
-          </svg>
-        </button>
-        <span className="cv-editor-entry-summary-copy">
-          <strong>{title || "Untitled entry"}</strong>
-          <span>
-            {[subtitle, metadata].filter(Boolean).join(" · ") || "Add details"}
-          </span>
-        </span>
-        <CvEditorItemActions
-          index={index}
-          onDelete={onDelete}
-        />
-        <span className="cv-editor-entry-menu" aria-hidden="true" />
-      </summary>
+  if(navigation.selected && navigation.selected!==entryKey)return null;
+  if(navigation.selected===entryKey)return (
+    <div className="cv-editor-entry-detail">
+      <h3>{title||"Untitled entry"}</h3>
+      {(subtitle||metadata)&&<p className="cv-entry-metadata">{[subtitle,metadata].filter(Boolean).join(" · ")}</p>}
       <div className="cv-editor-entry-card-body">{children}</div>
-    </details>
+      <button type="button" className="cv-section-delete" aria-label={`Delete item ${index+1}`}
+        onClick={()=>{onDelete();navigation.select(undefined)}}>Delete entry</button>
+    </div>
+  );
+  return (
+    <div className={`cv-editor-entry-card ${isDragging?"dragging":""}`}
+      data-drag-key={entryKey} draggable
+      onDragStart={startEntryDrag} onDragEnd={endEntryDrag}
+      onDragOver={event=>event.preventDefault()} onDrop={dropEntry}>
+      <span className="cv-section-grip" aria-hidden="true">⠿</span>
+      <button type="button" className="cv-entry-open" aria-label={ariaLabel}
+        onClick={()=>navigation.select(entryKey)}>{title||"Untitled entry"}</button>
+    </div>
   );
 }
 
@@ -1313,7 +1234,8 @@ function ExperienceEntry({
   onGenerateRewrite: (target: BulletRewriteTarget) => void;
   onRejectRewrite: () => void;
 }) {
-  const dateRange = formatDateRange(item.dates);
+  const dateFormat=useContext(DateFormatContext);
+  const dateRange = displayRange(item.dates,dateFormat);
   const entryContext = buildExperienceContext(item);
 
   return (
@@ -1427,6 +1349,20 @@ function ExperienceEntry({
   );
 }
 
+function combineDescription(description:string|null,bullets:string[]):string {
+  const details = bullets.length===1 && /<(?:ol|ul)(\s|>)/i.test(bullets[0])
+    ? safeRichHtml(bullets[0])
+    : bullets.length ? `<ul>${bullets.map(text=>`<li>${safeRichHtml(text)}</li>`).join("")}</ul>` : "";
+  return [description ? safeRichHtml(description) : "",details].filter(Boolean).join("<br>");
+}
+
+function RenderedBulletList({items}:{items:string[]}) {
+  if(!items.length)return null;
+  if(items.length===1 && /<ol(\s|>)/i.test(items[0]))
+    return <div className="cv-preview-numbered-list"><EditableText editMode={false} onChange={()=>{}} value={items[0]}/></div>;
+  return <ul>{items.map((item,index)=><li key={index}><EditableText editMode={false} onChange={()=>{}} value={item}/></li>)}</ul>;
+}
+
 function EducationEntry({
   editMode,
   item,
@@ -1436,7 +1372,8 @@ function EducationEntry({
   item: EducationItem;
   onChange: (item: EducationItem) => void;
 }) {
-  const dateRange = formatDateRange(item.dates);
+  const dateFormat=useContext(DateFormatContext);
+  const dateRange = displayRange(item.dates,dateFormat);
 
   return (
     <article className="cv-preview-entry">
@@ -1470,37 +1407,14 @@ function EducationEntry({
         )}
       </div>
 
-      {(item.fieldOfStudy || item.location || item.description || editMode) && (
-        <p className="cv-preview-meta">
-          <EditableText
-            editMode={editMode}
-            onChange={(value) => onChange({ ...item, description: value })}
-            value={
-              [item.fieldOfStudy, item.location, item.description]
-                .filter(Boolean)
-                .join(" | ") || null
-            }
-          />
-        </p>
+      {(item.fieldOfStudy || item.location) && (
+        <p className="cv-preview-meta">{[item.fieldOfStudy,item.location].filter(Boolean).join(" | ")}</p>
       )}
+      {item.description && <div className="cv-preview-description">
+        <EditableText editMode={false} onChange={()=>{}} value={item.description}/>
+      </div>}
 
-      {item.details.length > 0 && (
-        <ul>
-          {item.details.map((detail, index) => (
-            <li key={`education-detail-${index}`}>
-              <EditableText
-                editMode={editMode}
-                onChange={(value) => {
-                  const details = [...item.details];
-                  details[index] = value;
-                  onChange({ ...item, details });
-                }}
-                value={detail}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+      <RenderedBulletList items={item.details}/>
     </article>
   );
 }
@@ -1539,7 +1453,8 @@ function ProjectEntry({
   onRejectRewrite: () => void;
   projectIndex: number;
 }) {
-  const dateRange = formatDateRange(item.dates);
+  const dateFormat=useContext(DateFormatContext);
+  const dateRange = displayRange(item.dates,dateFormat);
   const entryContext = buildProjectContext(item);
 
   return (
@@ -1590,26 +1505,24 @@ function ProjectEntry({
         )}
       </div>
 
-      {(item.location || (item.url && !linkTitle) || editMode) && (
+      {(item.location || (item.url && !linkTitle)) && (
         <p className="cv-preview-meta">
-          <EditableText
-            editMode={editMode}
-            onChange={(value) => onChange({ ...item, url: value })}
-            value={[item.location, linkTitle ? null : item.url]
-              .filter(Boolean)
-              .join(" | ")}
-          />
+          {item.location && <span>{item.location}</span>}
+          {item.location && item.url && !linkTitle && " | "}
+          {item.url && !linkTitle && (projectUrlHref(item.url)
+            ? <a href={projectUrlHref(item.url)} rel="noreferrer" target="_blank">{item.urlLabel||item.url}</a>
+            : <span>{item.urlLabel||item.url}</span>)}
         </p>
       )}
 
       {(item.description || editMode) && (
-        <p>
+        <div className="cv-preview-description">
           <EditableText
             editMode={editMode}
             onChange={(value) => onChange({ ...item, description: value })}
             value={item.description}
           />
-        </p>
+        </div>
       )}
 
       {(item.technologies.length > 0 || editMode) && (
@@ -1702,22 +1615,26 @@ function ProjectEntry({
 
 function SkillGroupEntry({
   editMode,
+  hideCategory = false,
   item,
   onChange,
 }: {
   editMode: boolean;
+  hideCategory?: boolean;
   item: SkillGroup;
   onChange: (item: SkillGroup) => void;
 }) {
   return (
     <p className="cv-preview-compact-line">
-      <strong>
-        <EditableText
-          editMode={editMode}
-          onChange={(value) => onChange({ ...item, category: value })}
-          value={item.category}
-        />
-      </strong>
+      {!hideCategory && (
+        <strong>
+          <EditableText
+            editMode={editMode}
+            onChange={(value) => onChange({ ...item, category: value })}
+            value={item.category}
+          />
+        </strong>
+      )}
       <EditableText
         editMode={editMode}
         onChange={(value) =>
@@ -1776,6 +1693,7 @@ function AwardEntry({
   item: AwardItem;
   onChange: (item: AwardItem) => void;
 }) {
+  const currentDateFormat=useContext(DateFormatContext);
   return (
     <article className="cv-preview-entry">
       <div className="cv-preview-entry-heading">
@@ -1802,38 +1720,17 @@ function AwardEntry({
           <EditableText
             editMode={editMode}
             onChange={(value) => onChange({ ...item, date: value })}
-            value={item.date}
+            value={displayDate(item.date,currentDateFormat)}
           />
         )}
       </div>
 
-      {(item.placement || item.description || editMode) && (
-        <p className="cv-preview-meta">
-          <EditableText
-            editMode={editMode}
-            onChange={(value) => onChange({ ...item, description: value })}
-            value={[item.placement, item.description].filter(Boolean).join(" | ")}
-          />
-        </p>
-      )}
+      {item.placement && <p className="cv-preview-meta">{item.placement}</p>}
+      {item.description && <div className="cv-preview-description">
+        <EditableText editMode={false} onChange={()=>{}} value={item.description}/>
+      </div>}
 
-      {item.bullets.length > 0 && (
-        <ul>
-          {item.bullets.map((bullet, index) => (
-            <li key={`award-bullet-${index}`}>
-              <EditableText
-                editMode={editMode}
-                onChange={(value) => {
-                  const bullets = [...item.bullets];
-                  bullets[index] = value;
-                  onChange({ ...item, bullets });
-                }}
-                value={bullet}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+      <RenderedBulletList items={item.bullets}/>
     </article>
   );
 }
@@ -1847,6 +1744,7 @@ function CertificationEntry({
   item: CertificationItem;
   onChange: (item: CertificationItem) => void;
 }) {
+  const currentDateFormat=useContext(DateFormatContext);
   return (
     <article className="cv-preview-entry">
       <div className="cv-preview-entry-heading">
@@ -1873,7 +1771,7 @@ function CertificationEntry({
           <EditableText
             editMode={editMode}
             onChange={(value) => onChange({ ...item, date: value })}
-            value={item.date}
+            value={displayDate(item.date,currentDateFormat)}
           />
         )}
       </div>
@@ -1898,23 +1796,31 @@ export function CvPreview({
   initialTemplate=initialLayout?.template??"classic",
   onLayout,
   controlsHost = null,
+  controlsOnly = false,
+  historyActions,
+  onOriginal,
+  onSelectTemplate,
   exportHost,
   onExport,
   onRewriteBullet,
 }: CvPreviewProps) {
   const editableCv = useMemo(() => normalizeStructuredCv(cv), [cv]);
+  const photoSettings = getPhotoSettings(editableCv.personalInfo.photoSettings);
   const [template, setTemplate] = useState<CvTemplate>(
     initialTemplate,
   );
-  const [editMode, setEditMode] = useState(false);
+  const editMode = true;
   const [sectionOrder, setSectionOrder] = useState(
-    initialLayout?.sectionOrder ?? CV_SECTIONS.map(({ id }) => id),
+    !initialLayout || (initialLayout.template !== initialTemplate &&
+      JSON.stringify(initialLayout.sectionOrder) === JSON.stringify(templateOrder(initialLayout.template)))
+      ? templateOrder(initialTemplate)
+      : initialLayout.sectionOrder,
   );
-  const [expandedSections, setExpandedSections] = useState<CvSectionId[]>([]);
+  const [editorTab,setEditorTab]=useState<"typography"|"templates"|"layout">(controlsOnly?"templates":"typography");
+  const [selectedSection,setSelectedSection]=useState<CvSectionId>();
+  const [selectedEntry,setSelectedEntry]=useState<string>();
+
   const [draggedSection, setDraggedSection] = useState<CvSectionId | null>(
-    null,
-  );
-  const [openSectionMenu, setOpenSectionMenu] = useState<CvSectionId | null>(
     null,
   );
   const [sectionTitles, setSectionTitles] = useState(
@@ -1933,11 +1839,16 @@ export function CvPreview({
   const [sidebarWidth, setSidebarWidth] = useState(
     initialLayout?.sidebarWidth ?? 30,
   );
-  const [fontSize, setFontSize] = useState(initialLayout?.fontSize ?? 12);
+  const [dateFormat,setDateFormat]=useState<DateFormat>(initialLayout?.dateFormat??"long");
+  const fontSize = 12;
+  const [bodyFontSize,setBodyFontSize]=useState(initialLayout?.bodyFontSize??10*(initialLayout?.fontSize??12)/12);
+  const [headingFontSize,setHeadingFontSize]=useState(initialLayout?.headingFontSize??12*(initialLayout?.fontSize??12)/12);
+  const [fontFamily,setFontFamily]=useState<"Arial"|"Georgia"|"Verdana">(initialLayout?.fontFamily??"Arial");
   const [lineSpacing, setLineSpacing] = useState(
     initialLayout?.lineSpacing ?? 1.4,
   );
-  const [undoStack, setUndoStack] = useState<EditorUndoState[]>([]);
+  const [undoStack, setUndoStack] = useState<EditorHistory[]>([]);
+  const [redoStack,setRedoStack]=useState<EditorHistory[]>([]);
   const [sectionHeights, setSectionHeights] = useState<
     Partial<Record<CvSectionId, number>>
   >({});
@@ -1963,6 +1874,7 @@ export function CvPreview({
       wideSections,
       sidebarWidth,
       fontSize,
+      bodyFontSize,headingFontSize,fontFamily,dateFormat,
       lineSpacing,
       linkedProjectTitles,
     });
@@ -1976,11 +1888,12 @@ export function CvPreview({
     wideSections,
     sidebarWidth,
     fontSize,
+    bodyFontSize,headingFontSize,fontFamily,dateFormat,
     lineSpacing,
     linkedProjectTitles,
   ]);
   const previewPagesRef = useRef<HTMLDivElement | null>(null);
-  const sectionControlsRef = useRef<HTMLDivElement | null>(null);
+
   const draggedEntryRef = useRef<CvEntryDragState | null>(null);
   const contacts = contactItems(editableCv, false);
   const useDenseLayout = shouldUseDenseLayout(editableCv);
@@ -2002,82 +1915,23 @@ export function CvPreview({
       !hiddenSections.includes(id),
   );
 
-  useEffect(() => {
-    if (!openSectionMenu) return;
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const openMenu = sectionControlsRef.current?.querySelector(
-        `.cv-section-more[data-section-id="${openSectionMenu}"]`,
-      );
-      if (!openMenu?.contains(target)) {
-        setOpenSectionMenu(null);
-      }
-    };
-    document.addEventListener("pointerdown", closeOnOutsideClick);
-    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
-  }, [openSectionMenu]);
-
   function selectTemplate(nextTemplate: CvTemplate): void {
-    setUndoStack((current) => [
-      ...current.slice(-49),
-      { type: "template", value: template },
-      { type: "placements", value: sectionPlacements },
-    ]);
+    recordHistory();
+    if (JSON.stringify(sectionOrder) === JSON.stringify(templateOrder(template))) {
+      setSectionOrder(templateOrder(nextTemplate));
+    }
     setTemplate(nextTemplate);
+    onSelectTemplate?.(nextTemplate);
     setSectionPlacements(defaultSectionPlacements(nextTemplate));
   }
 
-  function reorderSection(draggedId: CvSectionId, targetId: CvSectionId): void {
-    if (draggedId === targetId) return;
-    setUndoStack((current) => [
-      ...current.slice(-49),
-      { type: "order", value: sectionOrder },
-    ]);
-    setSectionOrder((current) => {
-      const next = [...current];
-      const fromIndex = next.indexOf(draggedId);
-      const toIndex = next.indexOf(targetId);
-      if (fromIndex === -1 || toIndex === -1) return current;
-      next.splice(fromIndex, 1);
-      next.splice(toIndex, 0, draggedId);
-      return next;
-    });
-  }
-
-  function toggleSectionExpanded(sectionId: CvSectionId): void {
-    setExpandedSections((current) =>
-      current.includes(sectionId)
-        ? current.filter((id) => id !== sectionId)
-        : [...current, sectionId],
-    );
-  }
-
   function toggleSection(sectionId: CvSectionId): void {
-    setUndoStack((current) => [
-      ...current.slice(-49),
-      { type: "hidden", value: hiddenSections },
-    ]);
+    recordHistory();
     setHiddenSections((current) =>
       current.includes(sectionId)
         ? current.filter((item) => item !== sectionId)
         : [...current, sectionId],
     );
-  }
-
-  function toggleSectionVisibility(sectionId: CvSectionId): void {
-    toggleSection(sectionId);
-  }
-
-  function toggleSectionPlacement(sectionId: CvSectionId): void {
-    setUndoStack((current) => [
-      ...current.slice(-49),
-      { type: "placements", value: sectionPlacements },
-    ]);
-    setSectionPlacements((current) => ({
-      ...current,
-      [sectionId]: current[sectionId] === "sidebar" ? "main" : "sidebar",
-    }));
   }
 
   useLayoutEffect(() => {
@@ -2137,6 +1991,7 @@ export function CvPreview({
     activeRewrite,
     editableCv,
     editMode,
+    bodyFontSize,headingFontSize,fontFamily,dateFormat,
     fontSize,
     hiddenSections,
     lineSpacing,
@@ -2153,60 +2008,52 @@ export function CvPreview({
 
   function updateCv(nextCv: StructuredCv): void {
     if (JSON.stringify(nextCv) !== JSON.stringify(editableCv)) {
-      setUndoStack((current) => [
-        ...current.slice(-49),
-        { type: "cv", value: editableCv },
-      ]);
+      recordHistory();
     }
     onCvChange(nextCv);
   }
 
-  function recordDesignUndo(): void {
-    setUndoStack((current) => [
-      ...current.slice(-49),
-      {
-        type: "design",
-        value: { sidebarWidth, fontSize, lineSpacing },
-      },
-    ]);
+  function captureHistory(): EditorHistory {
+    return {cv:editableCv,layout:{template,sectionOrder,sectionTitles,hiddenSections,
+      sectionPlacements,wideSections,sidebarWidth,fontSize,lineSpacing,linkedProjectTitles,
+      bodyFontSize,headingFontSize,fontFamily,dateFormat}};
   }
-
-  function undoLastChange(): void {
-    const previous = undoStack.at(-1);
-    if (!previous) return;
-    switch (previous.type) {
-      case "cv":
-        onCvChange(previous.value);
-        break;
-      case "delete":
-        onCvChange(previous.value.cv);
-        setHiddenSections(previous.value.hiddenSections);
-        break;
-      case "hidden":
-        setHiddenSections(previous.value);
-        break;
-      case "order":
-        setSectionOrder(previous.value);
-        break;
-      case "titles":
-        setSectionTitles(previous.value);
-        break;
-      case "wide":
-        setWideSections(previous.value);
-        break;
-      case "template":
-        setTemplate(previous.value);
-        break;
-      case "design":
-        setSidebarWidth(previous.value.sidebarWidth);
-        setFontSize(previous.value.fontSize);
-        setLineSpacing(previous.value.lineSpacing);
-        break;
-      case "placements":
-        setSectionPlacements(previous.value);
-        break;
+  function recordHistory() {
+    const current=captureHistory();
+    setUndoStack(history=>JSON.stringify(history.at(-1))===JSON.stringify(current)?history:[...history.slice(-49),current]);
+    setRedoStack([]);
+  }
+  function restoreHistory(state:EditorHistory) {
+    onCvChange(state.cv);
+    const l=state.layout;
+    setTemplate(l.template);setSectionOrder(l.sectionOrder);setSectionTitles(l.sectionTitles);
+    setHiddenSections(l.hiddenSections);setSectionPlacements(l.sectionPlacements);
+    setWideSections(l.wideSections);setSidebarWidth(l.sidebarWidth);setLineSpacing(l.lineSpacing);
+    setLinkedProjectTitles(l.linkedProjectTitles);setBodyFontSize(l.bodyFontSize??10);
+    setHeadingFontSize(l.headingFontSize??12);setFontFamily(l.fontFamily??"Arial");setDateFormat(l.dateFormat??"long");
+  }
+  function undoLastChange(redo=false) {
+    const from=redo?redoStack:undoStack;
+    const previous=from.at(-1);
+    if(!previous)return;
+    const now=captureHistory();
+    if(redo){
+      setRedoStack(from.slice(0,-1));setUndoStack(history=>[...history,now]);
+    }else{
+      setUndoStack(from.slice(0,-1));setRedoStack(history=>[...history,now]);
     }
-    setUndoStack((current) => current.slice(0, -1));
+    restoreHistory(previous);
+  }
+  function placeSection(sectionId:CvSectionId,column:SectionPlacement,before?:CvSectionId){
+    recordHistory();
+    setSectionPlacements(current=>({...current,[sectionId]:column}));
+    setSectionOrder(current=>{
+      const next=current.filter(id=>id!==sectionId);
+      const index=before?next.indexOf(before):-1;
+      next.splice(index<0?next.length:index,0,sectionId);
+      return next;
+    });
+    setDraggedSection(null);
   }
 
   async function generateRewrite(target: BulletRewriteTarget): Promise<void> {
@@ -2253,9 +2100,17 @@ export function CvPreview({
     setActiveRewrite(null);
   }
 
+  const displayTitles = template === "blue-professional"
+    ? { ...sectionTitles,
+        profile: sectionTitles.profile === "Profile" ? "Summary" : sectionTitles.profile,
+        skills: sectionTitles.skills === "Skills" ? "Technical skills" : sectionTitles.skills,
+        experience: sectionTitles.experience === "Experience" ? "Professional experience" : sectionTitles.experience,
+      }
+    : sectionTitles;
+
   const sectionContent: Record<CvSectionId, ReactNode> = {
     profile: editableCv.summary && (
-      <CvSection title={sectionTitles.profile}>
+      <CvSection title={displayTitles.profile}>
         <p>
           <EditableText
             editMode={false}
@@ -2271,7 +2126,7 @@ export function CvPreview({
       </CvSection>
     ),
     experience: hasAnyContent(editableCv.experience) && (
-      <CvSection title={sectionTitles.experience}>
+      <CvSection title={displayTitles.experience}>
         <div className="cv-preview-entry-list">
           {editableCv.experience.map((item, index) => (
             <ExperienceEntry
@@ -2294,7 +2149,7 @@ export function CvPreview({
       </CvSection>
     ),
     education: hasAnyContent(editableCv.education) && (
-      <CvSection title={sectionTitles.education}>
+      <CvSection title={displayTitles.education}>
         <div className="cv-preview-entry-list">
           {editableCv.education.map((item, index) => (
             <EducationEntry
@@ -2312,7 +2167,7 @@ export function CvPreview({
       </CvSection>
     ),
     projects: hasAnyContent(editableCv.projects) && (
-      <CvSection title={sectionTitles.projects}>
+      <CvSection title={displayTitles.projects}>
         <div className="cv-preview-entry-list">
           {editableCv.projects.map((item, index) => (
             <ProjectEntry
@@ -2336,10 +2191,14 @@ export function CvPreview({
       </CvSection>
     ),
     skills: hasAnyContent(editableCv.skillGroups) && (
-      <CvSection title={sectionTitles.skills}>
+      <CvSection title={displayTitles.skills}>
         <div className="cv-preview-compact-list">
           {editableCv.skillGroups.map((item, index) => (
             <SkillGroupEntry
+              hideCategory={
+                editableCv.skillGroups.length === 1 &&
+                item.category.trim().toLowerCase() === "skills"
+              }
               editMode={false}
               item={item}
               key={`skill-group-${index}`}
@@ -2354,7 +2213,7 @@ export function CvPreview({
       </CvSection>
     ),
     languages: hasAnyContent(editableCv.languages) && (
-      <CvSection title={sectionTitles.languages}>
+      <CvSection title={displayTitles.languages}>
         <div className="cv-preview-compact-list">
           {editableCv.languages.map((item, index) => (
             <LanguageEntry
@@ -2372,7 +2231,7 @@ export function CvPreview({
       </CvSection>
     ),
     awards: hasAnyContent(editableCv.awards) && (
-      <CvSection title={sectionTitles.awards}>
+      <CvSection title={displayTitles.awards}>
         <div className="cv-preview-entry-list">
           {editableCv.awards.map((item, index) => (
             <AwardEntry
@@ -2390,7 +2249,7 @@ export function CvPreview({
       </CvSection>
     ),
     certifications: hasAnyContent(editableCv.certifications) && (
-      <CvSection title={sectionTitles.certifications}>
+      <CvSection title={displayTitles.certifications}>
         <div className="cv-preview-entry-list">
           {editableCv.certifications.map((item, index) => (
             <CertificationEntry
@@ -2409,11 +2268,35 @@ export function CvPreview({
     ),
   };
 
+  if (template === "blue-professional" && editableCv.skillGroups.length) {
+    sectionContent.skills = (
+      <CvSection title={displayTitles.skills}>
+        {editableCv.skillGroups.map((group,index)=>(
+          <div className="blue-skill-group" key={index}>
+            {(editableCv.skillGroups.length > 1 || group.category.trim().toLowerCase() !== "skills") &&
+              <strong>{group.category}</strong>}
+            <ul className="blue-skills">
+              {group.skills.map((skill,i)=><li key={i}>{skill}</li>)}
+            </ul>
+          </div>
+        ))}
+      </CvSection>
+    );
+  }
+
   function renderSectionEditor(sectionId: CvSectionId): ReactNode {
     switch (sectionId) {
       case "profile":
         return (
           <>
+            <ProfilePhoto value={editableCv.personalInfo.photoUrl}
+              settings={editableCv.personalInfo.photoSettings}
+              onSettingsChange={photoSettings=>updateCv({...editableCv,personalInfo:{...editableCv.personalInfo,photoSettings}})}
+              onApply={(photoUrl,photoSettings)=>updateCv({...editableCv,personalInfo:{...editableCv.personalInfo,photoUrl,photoSettings}})}
+              onChange={photoUrl=>updateCv({
+              ...editableCv,personalInfo:{...editableCv.personalInfo,photoUrl,
+                ...(photoUrl ? {photoSettings:{...getPhotoSettings(editableCv.personalInfo.photoSettings),visible:true}} : {})},
+            })}/>
             <CvEditorField
               label="Full name"
               onChange={(fullName) =>
@@ -2434,31 +2317,21 @@ export function CvPreview({
               onChange={(summary) => updateCv({ ...editableCv, summary })}
               value={editableCv.summary}
             />
-            {(
-              [
-                ["email", "Email"],
-                ["phone", "Phone"],
-                ["location", "Location"],
-                ["linkedin", "LinkedIn"],
-                ["github", "GitHub"],
-                ["portfolio", "Portfolio"],
-              ] as const
-            ).map(([key, label]) => (
-              <CvEditorField
-                key={key}
-                label={label}
-                onChange={(value) =>
-                  updateCv({
-                    ...editableCv,
-                    personalInfo: {
-                      ...editableCv.personalInfo,
-                      [key]: value,
-                    },
-                  })
-                }
+            {(["email","phone","location"] as const).map(key=>(
+              <CvEditorField key={key} label={key[0].toUpperCase()+key.slice(1)}
                 value={editableCv.personalInfo[key]}
-              />
+                onChange={value=>updateCv({...editableCv,personalInfo:{...editableCv.personalInfo,[key]:value}})}/>
             ))}
+            {(["linkedin","github","portfolio"] as const).map(key=>{
+              const labelKey=(key+"Label") as "linkedinLabel"|"githubLabel"|"portfolioLabel";
+              const name=key==="linkedin"?"LinkedIn":key==="github"?"GitHub":"Portfolio";
+              return <div className="cv-link-fields" key={key} role="group" aria-label={name+" link"}>
+                <CvEditorField label={name+" URL"} value={editableCv.personalInfo[key]}
+                  onChange={value=>updateCv({...editableCv,personalInfo:{...editableCv.personalInfo,[key]:value}})}/>
+                <CvEditorField label="Label" value={editableCv.personalInfo[labelKey]??null}
+                  onChange={value=>updateCv({...editableCv,personalInfo:{...editableCv.personalInfo,[labelKey]:value}})}/>
+              </div>;
+            })}
           </>
         );
       case "experience":
@@ -2471,7 +2344,7 @@ export function CvPreview({
                 draggedEntryRef={draggedEntryRef}
                 index={index}
                 key={`experience-${index}`}
-                metadata={[item.location, formatDateRange(item.dates)]
+                metadata={[item.location, displayRange(item.dates,dateFormat)]
                   .filter(Boolean)
                   .join(" · ")}
                 onDelete={() => updateCv({
@@ -2513,17 +2386,17 @@ export function CvPreview({
                 }}
                 value={item.location}
               />
-              <CvEditorField
-                label="Dates (start - end)"
+              <DateRangeEditor
+
                 onChange={(value) => {
                   const experience = [...editableCv.experience];
                   experience[index] = {
                     ...item,
-                    dates: parseDateRangeValue(plainText(value)),
+                    dates: value,
                   };
                   updateCv({ ...editableCv, experience });
                 }}
-                value={formatDateRange(item.dates)}
+                value={item.dates}
               />
               <CvEditorBulletList
                 bullets={item.bullets}
@@ -2561,7 +2434,7 @@ export function CvPreview({
             draggedEntryRef={draggedEntryRef}
             index={index}
             key={`education-${index}`}
-            metadata={[item.location, formatDateRange(item.dates)].filter(Boolean).join(" · ")}
+            metadata={[item.location, displayRange(item.dates,dateFormat)].filter(Boolean).join(" · ")}
             onDelete={() => updateCv({ ...editableCv, education: editableCv.education.filter((_, itemIndex) => itemIndex !== index) })}
             onMove={(from, to) => updateCv({ ...editableCv, education: moveEntry(editableCv.education, from, to) })}
             subtitle={item.institution}
@@ -2604,19 +2477,19 @@ export function CvPreview({
               }}
               value={item.location}
             />
-            <CvEditorField
-              label="Dates (start - end)"
+            <DateRangeEditor
+
               onChange={(value) => {
                 const education = [...editableCv.education];
                 education[index] = {
                   ...item,
-                  dates: parseDateRangeValue(plainText(value)),
+                  dates: value,
                 };
                 updateCv({ ...editableCv, education });
               }}
-              value={formatDateRange(item.dates)}
+              value={item.dates}
             />
-            <CvEditorField
+            <CvEditorRichField
               label="Description"
               onChange={(description) => {
                 const education = [...editableCv.education];
@@ -2625,20 +2498,11 @@ export function CvPreview({
               }}
               value={item.description}
             />
-            {item.details.map((detail, detailIndex) => (
-              <CvEditorField
-                key={`education-${index}-detail-${detailIndex}`}
-                label={`Detail ${detailIndex + 1}`}
-                onChange={(value) => {
-                  const education = [...editableCv.education];
-                  const details = [...item.details];
-                  details[detailIndex] = value;
-                  education[index] = { ...item, details };
-                  updateCv({ ...editableCv, education });
-                }}
-                value={detail}
-              />
-            ))}
+            <CvEditorBulletList label="Details" bullets={item.details} preserveListType
+              onChange={details=>{
+                const education=[...editableCv.education];education[index]={...item,details};
+                updateCv({...editableCv,education});
+              }}/>
           </div>
           </CvEditorEntryCard>
             ))}
@@ -2661,7 +2525,7 @@ export function CvPreview({
             draggedEntryRef={draggedEntryRef}
             index={index}
             key={`project-${index}`}
-            metadata={[item.organization, item.location, formatDateRange(item.dates)].filter(Boolean).join(" · ")}
+            metadata={[item.organization, item.location, displayRange(item.dates,dateFormat)].filter(Boolean).join(" · ")}
             onDelete={() => {
                 updateCv({ ...editableCv, projects: editableCv.projects.filter((_, itemIndex) => itemIndex !== index) });
                 setLinkedProjectTitles((current) => current.filter((projectIndex) => projectIndex !== index).map((projectIndex) => projectIndex > index ? projectIndex - 1 : projectIndex));
@@ -2686,18 +2550,6 @@ export function CvPreview({
               }}
               value={item.name}
             />
-            <label className="cv-editor-toggle">
-              <input
-                checked={linkedProjectTitles.includes(index)}
-                onChange={(event) => setLinkedProjectTitles((current) =>
-                  event.target.checked
-                    ? [...current, index]
-                    : current.filter((projectIndex) => projectIndex !== index),
-                )}
-                type="checkbox"
-              />
-              Link title to project URL
-            </label>
             <CvEditorField
               label="Subtitle"
               onChange={(subtitle) => {
@@ -2725,18 +2577,21 @@ export function CvPreview({
               }}
               value={item.location}
             />
-            <CvEditorField
-              label="Dates (start - end)"
+            <DateRangeEditor
+
               onChange={(value) => {
                 const projects = [...editableCv.projects];
                 projects[index] = {
                   ...item,
-                  dates: parseDateRangeValue(plainText(value)),
+                  dates: value,
                 };
                 updateCv({ ...editableCv, projects });
               }}
-              value={formatDateRange(item.dates)}
+              value={item.dates}
             />
+            <div className="cv-project-link">
+
+              <div className="cv-link-fields">
             <CvEditorField
               label="Project URL"
               onChange={(url) => {
@@ -2746,6 +2601,28 @@ export function CvPreview({
               }}
               value={item.url}
             />
+            <CvEditorField label="Label" value={item.urlLabel??null}
+              onChange={urlLabel=>{
+                const projects=[...editableCv.projects];projects[index]={...item,urlLabel};
+                updateCv({...editableCv,projects});
+              }}/>
+              </div>
+              <div className="cv-date-options">
+            <label className="cv-project-title-toggle">
+              <input
+                checked={linkedProjectTitles.includes(index)}
+                onChange={(event) => {
+                  recordHistory();
+                  setLinkedProjectTitles(current => event.target.checked
+                    ? [...current,index]
+                    : current.filter(projectIndex => projectIndex!==index));
+                }}
+                type="checkbox"
+              />
+              Show link in title
+            </label>
+              </div>
+            </div>
             <CvEditorBulletList
               bullets={[...(item.description ? [item.description] : []), ...item.bullets]}
               label="Description"
@@ -2917,14 +2794,14 @@ export function CvPreview({
               }}
               value={item.title}
             />
-            <CvEditorField
+            <CvEditorRichField
               label="Description"
-              onChange={(description) => {
-                const awards = [...editableCv.awards];
-                awards[index] = { ...item, description };
-                updateCv({ ...editableCv, awards });
+              value={combineDescription(item.description,item.bullets)}
+              onChange={description=>{
+                const awards=[...editableCv.awards];
+                awards[index]={...item,description,bullets:[]};
+                updateCv({...editableCv,awards});
               }}
-              value={item.description}
             />
             <CvEditorField
               label="Organization"
@@ -2953,20 +2830,6 @@ export function CvPreview({
               }}
               value={item.placement}
             />
-            {item.bullets.map((bullet, bulletIndex) => (
-              <CvEditorField
-                key={`award-${index}-bullet-${bulletIndex}`}
-                label={`Bullet ${bulletIndex + 1}`}
-                onChange={(value) => {
-                  const awards = [...editableCv.awards];
-                  const bullets = [...item.bullets];
-                  bullets[bulletIndex] = value;
-                  awards[index] = { ...item, bullets };
-                  updateCv({ ...editableCv, awards });
-                }}
-                value={bullet}
-              />
-            ))}
           </div>
           </CvEditorEntryCard>
             ))}
@@ -3071,6 +2934,10 @@ export function CvPreview({
   function renderSection(sectionId: CvSectionId): ReactNode {
     const content = sectionContent[sectionId];
     if (!content) return null;
+    const additional: CvSectionId[] = ["languages","certifications","awards"];
+    const isAdditional = template === "blue-professional" && additional.includes(sectionId);
+    const page = pageSections.find(page => [...page.main,...page.sidebar].includes(sectionId));
+    const firstAdditional = page && [...page.main,...page.sidebar].find(id => additional.includes(id));
     return (
       <div
         className={`cv-layout-section ${
@@ -3080,26 +2947,26 @@ export function CvPreview({
         data-section={sectionId}
         key={sectionId}
       >
-        {content}
+        {isAdditional ? (
+          <div className="blue-additional">
+            {firstAdditional === sectionId && <h3 className="blue-additional-title">Additional information</h3>}
+            <div className="blue-additional-content">{content}</div>
+          </div>
+        ) : content}
       </div>
     );
   }
 
-  function deleteSection(sectionId: CvSectionId): void {
-    if (
-      !window.confirm(
-        `Delete the ${sectionTitles[sectionId]} section from this CV?`,
-      )
-    ) {
-      return;
-    }
-    setUndoStack((current) => [
-      ...current.slice(-49),
-      {
-        type: "delete",
-        value: { cv: editableCv, hiddenSections },
-      },
-    ]);
+  async function deleteSection(sectionId: CvSectionId) {
+    const confirmed = await askConfirmation({
+      section: "CV editor",
+      title: `Delete the ${sectionTitles[sectionId]} section from this CV?`,
+      detail: "This removes the section and its contents. You can undo this edit.",
+      action: "Delete section",
+      destructive: true,
+    });
+    if (!confirmed) return;
+    recordHistory();
     setHiddenSections((current) => [...current, sectionId]);
     const nextCv: StructuredCv = { ...editableCv };
     switch (sectionId) {
@@ -3148,82 +3015,72 @@ export function CvPreview({
   );
 
   return (
-    <section className="cv-preview-shell" aria-label="CV preview">
+    <DateFormatContext.Provider value={dateFormat}>
+    <section className="cv-preview-shell" aria-label="CV preview" style={controlsOnly?{display:"none"}:undefined}>
       {controlsHost &&
         createPortal(
-        editMode ? (
-        <fieldset className="cv-layout-controls">
-          <legend>Layout and design</legend>
+        <fieldset className="cv-layout-controls" aria-label="Edit your CV">
           <div className="cv-editor-toolbar-actions">
-            <button
-              onClick={() => setEditMode(false)}
-              type="button"
-            >
-              Done editing
-            </button>
-            <button
-              aria-label="Undo last CV edit"
-              disabled={undoStack.length === 0}
-              onClick={undoLastChange}
-              type="button"
-            >
-              ↶ Undo
-            </button>
+            <h2 className="cv-editor-title">Edit your CV</h2>
+            {historyActions ?? <div className="cv-history-actions">
+              <button type="button" aria-label="Undo last CV edit" title="Undo" disabled={!undoStack.length} onClick={()=>undoLastChange()}>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12"/></svg>
+              </button>
+              <button type="button" aria-label="Redo last CV edit" title="Redo" disabled={!redoStack.length} onClick={()=>undoLastChange(true)}>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0 0 12"/></svg>
+              </button>
+            </div>}
           </div>
-          <label>
-            Sidebar width
-            <input
-              aria-label="Sidebar width"
-              max="42"
-              min="22"
-              onChange={(event) => {
-                recordDesignUndo();
-                setSidebarWidth(Number(event.target.value));
-              }}
-              type="range"
-              value={sidebarWidth}
-            />
-            <output>{sidebarWidth}%</output>
-          </label>
-          <label>
-            Text size
-            <input
-              aria-label="Text size"
-              max="12"
-              min="8"
-              onChange={(event) => {
-                recordDesignUndo();
-                setFontSize(Number(event.target.value));
-              }}
-              type="range"
-              value={fontSize}
-            />
-            <output>{fontSize} pt</output>
-          </label>
-          <label>
-            Line spacing
-            <input
-              aria-label="Line spacing"
-              max="2"
-              min="1"
-              onChange={(event) => {
-                recordDesignUndo();
-                setLineSpacing(Number(event.target.value));
-              }}
-              step="0.1"
-              type="range"
-              value={lineSpacing}
-            />
-            <output>{lineSpacing.toFixed(1)}</output>
-          </label>
+          <div className="cv-editor-tabs" role="tablist" aria-label="CV editing tools">
+            {(["typography","templates","layout"] as const).map((tab,index)=>(
+              <button key={tab} type="button" role="tab" id={"cv-tab-"+tab} aria-controls={"cv-panel-"+tab}
+                disabled={controlsOnly&&tab!=="templates"} aria-selected={editorTab===tab} tabIndex={editorTab===tab?0:-1}
+                onClick={()=>{setEditorTab(tab);setSelectedSection(undefined);setSelectedEntry(undefined)}}
+                onKeyDown={event=>{
+                  const tabs=["typography","templates","layout"] as const;
+                  const next=event.key==="ArrowRight"?(index+1)%3:event.key==="ArrowLeft"?(index+2)%3:event.key==="Home"?0:event.key==="End"?2:null;
+                  if(next!==null && !controlsOnly){event.preventDefault();setEditorTab(tabs[next]);setSelectedSection(undefined);setSelectedEntry(undefined);document.getElementById("cv-tab-"+tabs[next])?.focus()}
+                }}>{tab==="templates"?"Templates":tab[0].toUpperCase()+tab.slice(1)}</button>
+            ))}
+          </div>
+          <div className="cv-editor-scroll">
+          <div role="tabpanel" id="cv-panel-typography" aria-labelledby="cv-tab-typography" hidden={editorTab!=="typography"}>
+            <label className="cv-font-select">Font family
+              <select aria-label="Font family" value={fontFamily} onChange={event=>{recordHistory();setFontFamily(event.target.value as typeof fontFamily)}}>
+                <option value="Arial">Arial</option><option value="Georgia">Georgia</option><option value="Verdana">Verdana</option>
+              </select>
+            </label>
+            <div className="cv-design-numbers">
+              <NumberControl label="Heading size" value={headingFontSize} min={10} max={18} step={0.5} unit="pt"
+                onChange={value=>{recordHistory();setHeadingFontSize(value)}}/>
+              <NumberControl label="Body size" value={bodyFontSize} min={8} max={14} step={0.5} unit="pt"
+                onChange={value=>{recordHistory();setBodyFontSize(value)}}/>
+              <NumberControl label="Line spacing" value={lineSpacing} min={1} max={2} step={0.1}
+                onChange={value=>{recordHistory();setLineSpacing(value)}}/>
+            </div>
+            <fieldset className="cv-date-formats">
+              <legend>Date format</legend>
+              <div role="group" aria-label="Date format">
+                {DATE_FORMATS.map(option=><button type="button" key={option.value}
+                  aria-pressed={dateFormat===option.value}
+                  onClick={()=>{recordHistory();setDateFormat(option.value)}}>{option.label}</button>)}
+              </div>
+            </fieldset>
+          </div>
+          <div role="tabpanel" id="cv-panel-templates" aria-labelledby="cv-tab-templates" hidden={editorTab!=="templates"}>
           <fieldset className="cv-template-picker">
             <legend>Choose a CV template</legend>
+            {controlsOnly&&<p className="cv-original-note">Choose a template to adjust typography and layout.</p>}
             <div className="cv-template-options">
+              {onOriginal&&<button type="button" className={"cv-template-option "+(controlsOnly?"selected":"")}
+                aria-pressed={controlsOnly} onClick={onOriginal}>
+                <span className="cv-template-name">Original CV</span>
+              </button>}
               {CV_TEMPLATES.map((item) => (
                 <button
-                  aria-pressed={template === item.id}
+                  aria-pressed={!controlsOnly && template === item.id}
                   className={`cv-template-option ${
-                    template === item.id ? "selected" : ""
+                    !controlsOnly && template === item.id ? "selected" : ""
                   }`}
                   key={item.id}
                   onClick={() => selectTemplate(item.id)}
@@ -3237,172 +3094,69 @@ export function CvPreview({
                     <span />
                     <span />
                   </span>
-                  {item.label}
+                  <span className="cv-template-name">{item.label}</span>
                 </button>
               ))}
             </div>
           </fieldset>
-          <div className="cv-section-controls" ref={sectionControlsRef}>
-            {sectionOrder.map((sectionId) => (
-              <div
-                className={`cv-section-control ${
-                  draggedSection === sectionId ? "dragging" : ""
-                }`}
-                draggable
-                key={sectionId}
-                onDragStart={(event) => {
-                  if (
-                    event.target instanceof Element &&
-                    event.target.closest(
-                      "input, textarea, button:not(.cv-section-drag-handle), summary",
-                    )
-                  ) {
-                    event.preventDefault();
-                    return;
-                  }
-                  event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData("text/plain", sectionId);
-                  setDraggedSection(sectionId);
-                }}
-                onDragEnd={() => setDraggedSection(null)}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  if (draggedSection) {
-                    reorderSection(draggedSection, sectionId);
-                  }
-                  setDraggedSection(null);
-                }}
-              >
-                <div className="cv-section-control-header">
-                  <button
-                    aria-label={`Drag to reorder ${sectionTitles[sectionId]}`}
-                    className="cv-section-drag-handle"
-                    type="button"
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 16 20">
-                      {[3, 8, 13].map((x) =>
-                        [4, 10, 16].map((y) => (
-                          <circle cx={x} cy={y} key={`${x}-${y}`} r="1.5" />
-                        )),
-                      )}
-                    </svg>
-                  </button>
-                  <input
-                    aria-label={`Rename ${sectionTitles[sectionId]} section`}
-                    onChange={(event) => {
-                      setUndoStack((current) => [
-                        ...current.slice(-49),
-                        { type: "titles", value: sectionTitles },
-                      ]);
-                      setSectionTitles((current) => ({
-                        ...current,
-                        [sectionId]: event.target.value,
-                      }));
-                    }}
-                    value={sectionTitles[sectionId]}
-                  />
-                  <span className="cv-section-item-count">
-                    {sectionId === "profile"
-                      ? Number(Boolean(editableCv.summary))
-                      : sectionId === "experience"
-                        ? editableCv.experience.length
-                        : sectionId === "education"
-                          ? editableCv.education.length
-                          : sectionId === "projects"
-                            ? editableCv.projects.length
-                            : sectionId === "skills"
-                              ? editableCv.skillGroups.length
-                              : sectionId === "languages"
-                                ? editableCv.languages.length
-                                : sectionId === "awards"
-                                  ? editableCv.awards.length
-                                  : editableCv.certifications.length}
-                  </span>
-                  <button
-                    aria-label={`${hiddenSections.includes(sectionId) ? "Show" : "Hide"} ${sectionTitles[sectionId]}`}
-                    aria-pressed={!hiddenSections.includes(sectionId)}
-                    className="cv-section-visibility"
-                    onClick={() => toggleSectionVisibility(sectionId)}
-                    type="button"
-                  >
-                    {hiddenSections.includes(sectionId) ? "◯" : "◉"}
-                  </button>
-                  <button
-                    aria-label={`${expandedSections.includes(sectionId) ? "Collapse" : "Expand"} ${sectionTitles[sectionId]} items`}
-                    aria-expanded={expandedSections.includes(sectionId)}
-                    className={`cv-section-expand ${
-                      expandedSections.includes(sectionId) ? "expanded" : ""
-                    }`}
-                    onClick={() => toggleSectionExpanded(sectionId)}
-                    type="button"
-                  >
-                    <span aria-hidden="true" />
-                  </button>
-                  <div
-                    className="cv-section-more"
-                    data-section-id={sectionId}
-                  >
-                    <button
-                      aria-label={`More ${sectionTitles[sectionId]} options`}
-                      aria-expanded={openSectionMenu === sectionId}
-                      aria-haspopup="menu"
-                      onClick={() =>
-                        setOpenSectionMenu((current) =>
-                          current === sectionId ? null : sectionId,
-                        )
-                      }
-                      type="button"
-                    >
-                      ···
-                    </button>
-                    {openSectionMenu === sectionId && (
-                      <div className="cv-section-more-menu" role="menu">
-                        <button
-                          role="menuitem"
-                          aria-label={`Move ${sectionTitles[sectionId]} to sidebar`}
-                          disabled={sectionPlacements[sectionId] === "sidebar"}
-                          onClick={() => {
-                            toggleSectionPlacement(sectionId);
-                            setOpenSectionMenu(null);
-                          }}
-                          type="button"
-                        >
-                          Move to sidebar
-                        </button>
-                        <button
-                          role="menuitem"
-                          aria-label={`Delete ${sectionTitles[sectionId]} section`}
-                          onClick={() => {
-                            setOpenSectionMenu(null);
-                            deleteSection(sectionId);
-                          }}
-                          type="button"
-                        >
-                          Delete section
+          </div>
+          <div role="tabpanel" id="cv-panel-layout" aria-labelledby="cv-tab-layout" hidden={editorTab!=="layout"}>
+            {selectedSection ? (
+              <div className="cv-section-detail">
+                {selectedEntry ? <button className="cv-section-back" type="button" onClick={()=>setSelectedEntry(undefined)}>← Back to {sectionTitles[selectedSection]}</button> : <>
+                <button className="cv-section-back" type="button" onClick={()=>{setSelectedSection(undefined);setSelectedEntry(undefined)}}>← Back to sections</button>
+                <label className="cv-font-select">Section name
+                  <input aria-label={"Rename "+sectionTitles[selectedSection]+" section"} value={sectionTitles[selectedSection]}
+                    onChange={event=>{recordHistory();setSectionTitles(current=>({...current,[selectedSection]:event.target.value}))}}/>
+                </label>
+                <label className="cv-font-select">Column
+                  <select aria-label="Section column" value={sectionPlacements[selectedSection]}
+                    onChange={event=>placeSection(selectedSection,event.target.value as SectionPlacement)}>
+                    <option value="main">Main</option><option value="sidebar">Sidebar</option>
+                  </select>
+                </label>
+                {hiddenSections.includes(selectedSection)&&<button type="button" onClick={()=>toggleSection(selectedSection)}>Restore section</button>}
+                </>}
+                <EntryNavigation.Provider value={{selected:selectedEntry,select:setSelectedEntry}}>
+                  <div className="cv-section-editor-fields" data-entry-open={!!selectedEntry}>{renderSectionEditor(selectedSection)}</div>
+                </EntryNavigation.Provider>
+                {!selectedEntry && <button className="cv-section-delete" type="button" onClick={()=>void deleteSection(selectedSection)}>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+                  </svg>
+                  Delete section
+                </button>}
+              </div>
+            ) : <>
+              {usesSidebar && <NumberControl label="Sidebar width" value={sidebarWidth} min={22} max={42} unit="%"
+                onChange={value=>{recordHistory();setSidebarWidth(value)}}/>}
+              <div className="cv-section-controls">
+                {(["main","sidebar"] as const).map(column=>(
+                  <div className={"cv-column-list "+(draggedSection?"drop-ready":"")} key={column}
+                    aria-label={column==="main"?"Main sections":"Sidebar sections"}
+                    onDragOver={event=>event.preventDefault()}
+                    onDrop={event=>{event.preventDefault();if(draggedSection)placeSection(draggedSection,column)}}>
+                    <h3>{column==="main"?"Main":"Sidebar"}</h3>
+                    {!sectionOrder.some(id=>sectionPlacements[id]===column)&&<p>Drop a section here</p>}
+                    {sectionOrder.filter(id=>sectionPlacements[id]===column).map(sectionId=>(
+                      <div className="cv-section-control" key={sectionId} draggable
+                        onDragStart={event=>{event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain",sectionId);setDraggedSection(sectionId)}}
+                        onDragEnd={()=>setDraggedSection(null)}
+                        onDragOver={event=>event.preventDefault()}
+                        onDrop={event=>{event.preventDefault();event.stopPropagation();if(draggedSection&&draggedSection!==sectionId)placeSection(draggedSection,column,sectionId)}}>
+                        <span className="cv-section-grip" aria-hidden="true">⠿</span>
+                        <button className="cv-section-open" type="button" onClick={()=>setSelectedSection(sectionId)}>
+                          {sectionTitles[sectionId]}{hiddenSections.includes(sectionId)?" (removed)":""}
                         </button>
                       </div>
-                    )}
+                    ))}
                   </div>
-                </div>
-                {expandedSections.includes(sectionId) && (
-                  <div className="cv-section-editor-fields">
-                    {renderSectionEditor(sectionId)}
-                  </div>
-                )}
+                ))}
               </div>
-            ))}
+            </>}
           </div>
-        </fieldset>
-        ) : (
-          <button
-            className="cv-editor-entry-button"
-            onClick={() => setEditMode(true)}
-            type="button"
-          >
-            Edit CV and layout
-          </button>
-        ),
+          </div>
+        </fieldset>,
         controlsHost,
       )}
 
@@ -3416,10 +3170,17 @@ export function CvPreview({
           <article
             aria-label={`CV page ${pageIndex + 1}`}
             className="cv-preview-page"
+            style={{"--cv-body-size":bodyFontSize+"pt","--cv-heading-size":headingFontSize+"pt","--cv-font-family":fontFamily,
+              "--cv-line-spacing":lineSpacing} as CSSProperties}
             key={`cv-page-${pageIndex}`}
           >
             <div className="cv-preview-content">
-            <header className="cv-preview-header">
+            <header className="cv-preview-header" style={{
+              "--cv-photo-width":`${photoSettings.size}pt`,
+              "--cv-photo-height":`${photoSettings.size/photoSettings.aspectRatio}pt`,
+            } as CSSProperties}>
+              {photoSettings.visible && editableCv.personalInfo.photoUrl && /^data:image\/(?:jpeg|png|webp);base64,/.test(editableCv.personalInfo.photoUrl) &&
+                <img className="cv-profile-photo" src={editableCv.personalInfo.photoUrl} style={{objectFit:photoSettings.fit}} alt="Profile photo"/>}
               <div>
                 <h2>
                   <EditableText
@@ -3456,19 +3217,13 @@ export function CvPreview({
                 <ul aria-label="Contact details">
                   {contacts.map((item) => (
                     <li key={item.key}>
-                      <EditableText
-                        editMode={false}
-                        onChange={(value) =>
-                          updateCv({
-                            ...editableCv,
-                            personalInfo: {
-                              ...editableCv.personalInfo,
-                              [item.key]: value,
-                            },
-                          })
-                        }
-                        value={item.value}
-                      />
+                      {(["linkedin","github","portfolio"] as string[]).includes(item.key) && item.value ? (
+                        projectUrlHref(item.value)
+                          ? <a href={projectUrlHref(item.value)} rel="noreferrer" target="_blank">
+                              {editableCv.personalInfo[(item.key+"Label") as "linkedinLabel"|"githubLabel"|"portfolioLabel"]||item.value}
+                            </a>
+                          : <span>{item.value}</span>
+                      ) : <EditableText editMode={false} onChange={()=>{}} value={item.value}/>}
                     </li>
                   ))}
                 </ul>
@@ -3481,7 +3236,7 @@ export function CvPreview({
                 gridTemplateColumns: usesSidebar
                   ? `minmax(0, ${100 - sidebarWidth}fr) minmax(0, ${sidebarWidth}fr)`
                   : "minmax(0, 1fr)",
-                zoom: fontSize / 12,
+
                 "--cv-line-spacing": lineSpacing,
               } as CSSProperties}
             >
@@ -3504,7 +3259,8 @@ export function CvPreview({
         ))}
       </div>
 
-      {exportHost ? createPortal(exportActions, exportHost) : exportActions}
+      {!controlsOnly && (exportHost ? createPortal(exportActions, exportHost) : exportActions)}
     </section>
+    </DateFormatContext.Provider>
   );
 }

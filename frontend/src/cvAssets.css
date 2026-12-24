@@ -1,0 +1,23 @@
+/* Shared with the print frame so photos and description lists export consistently. */
+.cv-preview-page.cv-preview-page .cv-preview-header:has(.cv-profile-photo) {
+  position:relative;
+  padding-right:calc(var(--cv-photo-width, 80pt) + 20px);
+  min-height:calc(var(--cv-photo-height, 80pt) + 12px);
+}
+.cv-preview-page.cv-preview-page .cv-profile-photo {
+  position:absolute;top:0;right:0;
+  display:block;width:var(--cv-photo-width, 80pt);height:var(--cv-photo-height, 80pt);
+  object-fit:cover;border-radius:0;
+  border:1px solid #c3d1df;
+}
+.cv-preview-page.cv-preview-page .cv-preview-header a {
+  color:inherit;text-decoration:none;
+}
+.cv-preview-page.cv-preview-page .cv-preview-description {
+  margin-top:7px;
+  font:inherit;
+}
+.cv-preview-page.cv-preview-page .cv-preview-description :is(ul,ol),
+.cv-preview-page.cv-preview-page .cv-preview-numbered-list :is(ul,ol) {
+  margin:5px 0 0;padding-left:18px;
+}

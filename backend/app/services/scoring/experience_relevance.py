@@ -1,230 +1,155 @@
-import re
-from dataclasses import dataclass
+"""Responsibility evidence and relevant professional tenure, separate from style."""
 
-from app.services.bullet_analyser import (
-    contains_measurable_impact,
-    extract_bullets,
-    starts_with_action_verb,
+from datetime import date
+
+from app.schemas.experience import ExperienceRelevanceResult, ExperienceRules
+from app.services.bullet_analyser import extract_bullets, starts_with_action_verb
+from app.services.quantification import classify_quantification
+from app.services.scoring.experience_duration import (
+    assess_duration,
+    merged_months,
+    professional_roles,
 )
-from app.services.scoring.weighted_score import (
-    CriterionScore,
-    calculate_weighted_score,
+from app.services.scoring.experience_evidence import (
+    assess_responsibilities,
+    extract_entries,
 )
-
-EXPERIENCE_SIGNALS: dict[str, set[str]] = {
-    "analyse": {
-        "analyse",
-        "analysed",
-        "analyze",
-        "analyzed",
-        "analysis",
-    },
-    "automate": {
-        "automate",
-        "automated",
-        "automation",
-    },
-    "build": {
-        "build",
-        "built",
-        "building",
-    },
-    "collaborate": {
-        "collaborate",
-        "collaborated",
-        "collaboration",
-        "work closely with",
-        "worked closely with",
-    },
-    "deploy": {
-        "deploy",
-        "deployed",
-        "deployment",
-    },
-    "design": {
-        "design",
-        "designed",
-        "designing",
-    },
-    "develop": {
-        "develop",
-        "developed",
-        "developing",
-        "development",
-    },
-    "document": {
-        "document",
-        "documented",
-        "documentation",
-    },
-    "implement": {
-        "implement",
-        "implemented",
-        "implementation",
-    },
-    "integrate": {
-        "integrate",
-        "integrated",
-        "integration",
-    },
-    "lead": {
-        "lead",
-        "led",
-        "leading",
-    },
-    "maintain": {
-        "maintain",
-        "maintained",
-        "maintenance",
-    },
-    "manage": {
-        "manage",
-        "managed",
-        "management",
-    },
-    "mentor": {
-        "mentor",
-        "mentored",
-        "mentoring",
-    },
-    "monitor": {
-        "monitor",
-        "monitored",
-        "monitoring",
-    },
-    "optimize": {
-        "optimize",
-        "optimized",
-        "optimise",
-        "optimised",
-        "optimization",
-        "optimisation",
-    },
-    "refactor": {
-        "refactor",
-        "refactored",
-        "refactoring",
-    },
-    "test": {
-        "test",
-        "tested",
-        "testing",
-    },
-    "troubleshoot": {
-        "troubleshoot",
-        "troubleshooting",
-        "debug",
-        "debugged",
-        "debugging",
-    },
-}
-
-
-@dataclass(frozen=True)
-class ExperienceRelevanceResult:
-    score: int | None
-    job_signals: list[str]
-    cv_signals: list[str]
-    matched_signals: list[str]
-    responsibility_score: int | None
-    evidence_quality_score: int | None
-
-
-def normalize_text(text: str) -> str:
-    return re.sub(r"\s+", " ", text.lower()).strip()
-
-
-def contains_signal(text: str, alias: str) -> bool:
-    pattern = rf"(?<!\w){re.escape(alias.lower())}(?!\w)"
-    return re.search(pattern, text) is not None
-
-
-def extract_experience_signals(text: str) -> set[str]:
-    normalized_text = normalize_text(text)
-
-    return {
-        signal
-        for signal, aliases in EXPERIENCE_SIGNALS.items()
-        if any(contains_signal(normalized_text, alias) for alias in aliases)
-    }
 
 
 def calculate_responsibility_score(
-    cv_signals: set[str],
-    job_signals: set[str],
+    cv_signals: set[str], job_signals: set[str]
 ) -> int | None:
-    if not job_signals:
-        return None
+    """Ratio of evidenced task IDs, not generic action verbs."""
+    return (
+        round(len(cv_signals & job_signals) / len(job_signals) * 100)
+        if job_signals
+        else None
+    )
 
-    matched_signals = cv_signals & job_signals
 
-    return round(len(matched_signals) / len(job_signals) * 100)
-
-
-def calculate_evidence_quality_score(
-    cv_text: str,
-) -> int | None:
+def calculate_evidence_quality_score(cv_text: str) -> int | None:
+    """Informational writing quality; never enters experience or match scoring."""
     bullets = extract_bullets(cv_text)
-
     if not bullets:
         return None
-
-    action_verb_count = sum(starts_with_action_verb(bullet) for bullet in bullets)
-
-    measurable_count = sum(contains_measurable_impact(bullet) for bullet in bullets)
-
-    action_verb_score = action_verb_count / len(bullets) * 100
-    measurable_score = measurable_count / len(bullets) * 100
-
-    return round(action_verb_score * 0.6 + measurable_score * 0.4)
+    action = sum(starts_with_action_verb(bullet) for bullet in bullets) / len(bullets)
+    quantified = sum(
+        classify_quantification(bullet) != "none" for bullet in bullets
+    ) / len(bullets)
+    return round((action * 0.6 + quantified * 0.4) * 100)
 
 
 def analyse_experience_relevance(
     cv_text: str,
     job_description: str,
+    rules: ExperienceRules | None = None,
+    *,
+    as_of: date | None = None,
 ) -> ExperienceRelevanceResult:
-    cv_signals = extract_experience_signals(cv_text)
-    job_signals = extract_experience_signals(job_description)
-
-    responsibility_score = calculate_responsibility_score(
-        cv_signals=cv_signals,
-        job_signals=job_signals,
+    rules = rules or ExperienceRules()
+    as_of = as_of or date.today()
+    entries = extract_entries(cv_text)
+    responsibilities, relevant = assess_responsibilities(
+        job_description,
+        entries,
+        rules.lexical_overlap_threshold,
+        rules.partial_match_credit,
     )
-
-    if responsibility_score is None:
-        return ExperienceRelevanceResult(
-            score=None,
-            job_signals=sorted(job_signals),
-            cv_signals=sorted(cv_signals),
-            matched_signals=[],
-            responsibility_score=None,
-            evidence_quality_score=None,
+    assessed = [item for item in responsibilities if item.assessable]
+    matched = {item.id for item in assessed if item.matched}
+    requested = {item.id for item in assessed}
+    responsibility_score = (
+        round(sum(item.match_score or 0 for item in assessed) / len(assessed))
+        if assessed
+        else None
+    )
+    responsibility_coverage = (
+        round(len(assessed) / len(responsibilities) * 100, 2) if responsibilities else 0
+    )
+    roles, intervals = professional_roles(entries, as_of)
+    for role in roles:
+        role.relevant = role.id in relevant
+    durations = assess_duration(job_description, entries, relevant, roles, intervals)
+    known_durations = [item for item in durations if item.duration_score is not None]
+    duration_score = (
+        min(
+            item.duration_score
+            for item in known_durations
+            if item.duration_score is not None
         )
-
-    evidence_quality_score = calculate_evidence_quality_score(cv_text)
-
-    score_result = calculate_weighted_score(
-        [
-            CriterionScore(
-                name="responsibility_relevance",
-                score=responsibility_score,
-                weight=80,
-            ),
-            CriterionScore(
-                name="evidence_quality",
-                score=evidence_quality_score,
-                weight=20,
-            ),
-        ]
+        if known_durations and len(known_durations) == len(durations)
+        else None
     )
-
-    matched_signals = cv_signals & job_signals
-
+    duration_coverage = (
+        round(sum(item.assessment_coverage for item in durations) / len(durations), 2)
+        if durations
+        else None
+    )
+    # Unknown components are omitted and available weights are normalised. The
+    # coverage field makes clear when this is not a fully assessed score.
+    components: list[tuple[float, float]] = []
+    if responsibility_score is not None:
+        components.append(
+            (responsibility_score, rules.responsibility_weight if durations else 1)
+        )
+    if durations and duration_score is not None:
+        components.append((duration_score, rules.duration_weight))
+    weight = sum(value for _, value in components)
+    score = (
+        round(sum(value * weight for value, weight in components) / weight)
+        if weight
+        else None
+    )
+    coverage = (
+        responsibility_coverage
+        if not durations
+        else round(
+            responsibility_coverage * rules.responsibility_weight
+            + (duration_coverage or 0) * rules.duration_weight,
+            2,
+        )
+    )
+    selected = {role.id for role in roles if role.relevant}
+    known_intervals = [value for key, value in intervals.items() if key in selected]
+    months = (
+        merged_months(known_intervals) if known_intervals else (None if selected else 0)
+    )
+    if len(durations) == 1:
+        months = durations[0].relevant_months
+    shortfalls = [
+        f"{', '.join(item.skills) or 'Relevant professional experience'}: "
+        f"{item.relevant_months} of {item.required_months} required months "
+        f"demonstrated; shortfall {item.shortfall_months} months."
+        for item in durations
+        if item.status == "shortfall"
+    ]
+    unknowns = [
+        f"{role.title}: {role.date_note}"
+        for role in roles
+        if role.relevant and role.months is None
+    ]
+    unknowns.extend(item.reason for item in responsibilities if item.reason)
+    unknowns.extend(
+        note for item in durations if item.status == "unknown" for note in item.notes
+    )
     return ExperienceRelevanceResult(
-        score=score_result.final_score,
-        job_signals=sorted(job_signals),
-        cv_signals=sorted(cv_signals),
-        matched_signals=sorted(matched_signals),
+        assessed_as_of=as_of.isoformat(),
+        score=score,
         responsibility_score=responsibility_score,
-        evidence_quality_score=evidence_quality_score,
+        duration_score=duration_score,
+        relevant_months=months,
+        required_months=durations[0].required_months if len(durations) == 1 else None,
+        assessment_coverage=coverage,
+        responsibility_coverage=responsibility_coverage,
+        duration_coverage=duration_coverage,
+        responsibilities=responsibilities,
+        duration_requirements=durations,
+        professional_roles=roles,
+        shortfalls=shortfalls,
+        unknowns=unknowns,
+        rules=rules,
+        job_signals=sorted(requested),
+        cv_signals=sorted(matched),
+        matched_signals=sorted(matched),
+        evidence_quality_score=calculate_evidence_quality_score(cv_text),
     )

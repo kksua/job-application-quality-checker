@@ -76,3 +76,15 @@ Python developer with backend experience.
     assert score < 100
     assert any(issue["message"] == "No email address was detected." for issue in issues)
     assert any(issue["category"] == "structure" for issue in issues)
+
+
+def test_phone_is_optional_contact_information_not_ats_readiness() -> None:
+    cv = (
+        "maya@example.com\nExperience\n- Developed a reporting service.\n"
+        "Education\nEngineering degree\nSkills\nPython"
+    )
+    without = analyse_ats_readiness(cv)
+    with_phone = analyse_ats_readiness(cv + "\n+33 6 12 34 56 78")
+    assert without[0] == with_phone[0] == 100
+    assert not any("phone" in issue["message"].lower() for issue in without[1])
+    assert not has_phone_number("Experience 2025-2026\nJune 2025 – October 2026")

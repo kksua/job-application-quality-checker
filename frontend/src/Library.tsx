@@ -1,301 +1,410 @@
-import type { Original } from "./original";
-import { useCallback, useRef, useEffect, useState } from "react";
-import type { Layout } from "./CvPreview";
-import type { StructuredCv } from "./types/cv";
-import type { AnalysisResponse } from "./types/analysis";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  limit,
+  type Documents,
+  type Card,
+  type Snapshot,
+} from "./api/documents";
+import "./library.css";
 
-export interface Snapshot {
-  cvText: string;
-  jobDescription: string;
-  analysis: AnalysisResponse;
-  pdf?: Original;
-  cv: StructuredCv | null;
-  original: StructuredCv | null;
-  layout?: Layout;
-  updatedScore?: number;
-}
-interface Entry {
-  id: string;
-  name: string;
-  saved: string;
-  data: Snapshot;
-  company: string;
-  role: string;
-  date: string;
-  status: string;
+export function NameDialog({
+  title,
+  initial,
+  action,
+  close,
+  submit,
+  error,
+  busy,
+  children,
+}: {
+  title: string;
+  initial: string;
+  action: string;
+  close: () => void;
+  submit: (value: string) => void;
+  error: string;
+  busy: boolean;
+  children?: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState(initial.slice(0, 100));
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    dialog.querySelector("input")?.select();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="account-dialog cv-name"
+      aria-labelledby="name-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <div className="account-brand">Joblyst / My CVs</div>
+      <h2 id="name-title">{title}</h2>
+      {children}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && name.trim()) submit(name.trim());
+        }}
+      >
+        <label>
+          CV name
+          <input
+            required
+            maxLength={100}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Frontend developer · Paris"
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <div className="cv-name-actions">
+          <button type="button" disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button className="account-submit" disabled={busy || !name.trim()}>
+            {busy ? "Saving…" : action}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
 }
 
-function transact(database: string, action: (store: IDBObjectStore) => void) {
-  return new Promise<Entry[]>((resolve, reject) => {
-    const db = indexedDB.open(database, 1);
-    db.onupgradeneeded = () =>
-      db.result.createObjectStore("versions", { keyPath: "id" });
-    db.onerror = () => reject(db.error);
-    db.onblocked = () => reject(new Error("Blocked"));
-    db.onsuccess = () => {
-      const tx = db.result.transaction("versions", "readwrite");
-      const store = tx.objectStore("versions");
-      tx.onabort = () => reject(tx.error);
-      try {
-        action(store);
-        const all = store.getAll();
-        tx.oncomplete = () =>
-          resolve(
-            (all.result as Entry[]).sort((a, b) =>
-              b.saved.localeCompare(a.saved),
-            ),
-          );
-      } catch (error) {
-        reject(error);
-      }
-      db.result.close();
-    };
-  });
-}
-
-function entry(data: Snapshot, name: string, id: string): Entry {
-  return {
-    id,
-    name,
-    data,
-    saved: new Date().toISOString(),
-    company: "",
-    role: "",
-    status: "Saved",
-    date: "",
-  };
+function DeleteDialog({
+  card,
+  cancel,
+  confirm,
+}: {
+  card: Card;
+  cancel: () => void;
+  confirm: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    dialog.querySelector("button")?.focus();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="account-dialog cv-delete"
+      aria-labelledby="delete-title"
+      aria-describedby="delete-warning"
+      onCancel={cancel}
+    >
+      <div className="account-brand">Joblyst / My CVs</div>
+      <h2 id="delete-title">Delete “{card.name}” and its saved files?</h2>
+      <p id="delete-warning">This cannot be undone.</p>
+      <div className="delete-actions">
+        <button type="button" onClick={cancel}>
+          Cancel
+        </button>
+        <button type="button" className="delete-confirm" onClick={confirm}>
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+          </svg>
+          Delete CV
+        </button>
+      </div>
+    </dialog>
+  );
 }
 
 export function Library({
+  store,
   open,
-  setOpen,
-  owner,
-  snapshot,
-  onLoad,
-  onSaved,
+  start,
+  renamed,
+  removed,
+  canLeave,
 }: {
-  open: boolean;
-  setOpen: (v: boolean) => void;
-  owner?: string;
-  snapshot: Snapshot | null;
-  onSaved?: () => void;
-  onLoad: (v: Snapshot) => void;
+  store: Documents;
+  open: (card: Card, snapshot: Snapshot) => void;
+  start: () => void;
+  renamed: (before: Card, next: Card) => void;
+  removed: (card: Card) => void;
+  canLeave: () => boolean | Promise<boolean>;
 }) {
-  const database = owner ? "joblyst-user-" + owner : "joblyst";
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [auto, setAuto] = useState(false);
-  const [name, setName] = useState("");
+  const [rows, setRows] = useState<Card[]>();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("updated_at");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [retry, setRetry] = useState(0);
+  const [edit, setEdit] = useState<{ card: Card; copy: boolean }>();
+  const [deleting, setDeleting] = useState<Card>();
+  const [menu, setMenu] = useState("");
+  const mounted = useRef(false);
   useEffect(() => {
-    if (open) dialog.current?.showModal();
-    else if (dialog.current?.open) dialog.current.close();
-  }, [open]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
-    if (typeof indexedDB === "undefined") return;
-    transact(database, (store) => store.count())
-      .then(setEntries)
-      .catch(() => setError("Local storage unavailable."));
-  }, [database]);
-  const change = useCallback(
-    (
-      action: (store: IDBObjectStore) => IDBRequest,
-      afterCommit?: () => void,
-    ) => {
-      transact(database, action)
-        .then((rows) => {
-          setEntries(rows);
-          afterCommit?.();
-          setError("");
-        })
-        .catch(() =>
-          setError("Could not update local data. Check browser storage."),
-        );
-    },
-    [database],
-  );
-  useEffect(() => {
-    if (!auto || !snapshot) return;
-    const timer = setTimeout(
-      () =>
-        change(
-          (store) => store.put(entry(snapshot, "Latest draft", "draft")),
-          onSaved,
-        ),
-      350,
-    );
-    return () => clearTimeout(timer);
-  }, [auto, snapshot, change, onSaved]);
-  function update(
-    row: Entry,
-    field: keyof Pick<Entry, "role" | "company" | "date" | "status">,
-    value: string,
-  ) {
-    transact(database, (store) => {
-      const current = store.get(row.id);
-      current.onsuccess = () => {
-        if (current.result) store.put({ ...current.result, [field]: value });
-      };
-    })
-      .then(() => {
-        setEntries((items) =>
-          items.map((item) =>
-            item.id === row.id ? { ...item, [field]: value } : item,
-          ),
-        );
+    let active = true;
+    store
+      .list()
+      .then((data) => {
+        if (active) setRows(data);
       })
-      .catch(() => setError("Could not save this application."));
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [store, retry]);
+  const full = (rows?.length ?? 0) >= limit;
+  const shown = rows
+    ?.filter((row) =>
+      row.name.toLowerCase().includes(query.trim().toLowerCase()),
+    )
+    .sort((a, b) =>
+      sort === "name"
+        ? a.name.localeCompare(b.name)
+        : b[sort as "created_at" | "updated_at"].localeCompare(
+            a[sort as "created_at" | "updated_at"],
+          ),
+    );
+  async function run(task: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMenu("");
+    try {
+      await task();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update My CVs.");
+      setRetry((value) => value + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function change(name: string) {
+    if (!edit) return;
+    const { card, copy } = edit;
+    void run(async () => {
+      const result = copy
+        ? await store.create(name, await store.read(card), card.thumbnail)
+        : await store.update(card, { name });
+      if (!copy) renamed(card, result);
+      setRows((old) => [
+        result,
+        ...(old ?? []).filter((row) => row.id !== result.id),
+      ]);
+      setQuery("");
+      setEdit(undefined);
+    });
+  }
+  function discard(card: Card) {
+    setDeleting(undefined);
+    void run(async () => {
+      await store.remove(card);
+      setRows((old) => old?.filter((x) => x.id !== card.id));
+      removed(card);
+    });
   }
   return (
-    <dialog
-      ref={dialog}
-      onCancel={() => setOpen(false)}
-      className="site-modal panel-v2 library"
-      aria-label="Saved CVs and applications"
+    <main
+      className="app-shell cv-library"
+      aria-labelledby="my-cvs"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !deleting) setMenu("");
+      }}
     >
-      <button
-        className="close-modal"
-        onClick={() => setOpen(false)}
-        aria-label="Close library"
-      >
-        ×
-      </button>
-      <h2>Saved versions &amp; applications ({entries.length})</h2>
-      {open && (
-        <>
+      <div className="shelf-heading">
+        <div>
+          <h1 id="my-cvs">My CVs</h1>
           <p>
-            {owner
-              ? "Account library on this device. "
-              : "Guest library on this device. "}
-            Versions include your CV, uploaded PDF, layout, job description and
-            scores. Anyone using this browser profile can access them. Clearing
-            site data removes them.
+            {rows
+              ? rows.length + " of " + limit + " CVs saved"
+              : "Private to your account"}
           </p>
-          <label>
-            <input
-              type="checkbox"
-              checked={auto}
-              onChange={(e) => setAuto(e.target.checked)}
-            />{" "}
-            Autosave one draft on this device for this session
-          </label>
-          {snapshot ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!name.trim()) return;
-                const row = entry(snapshot, name.trim(), crypto.randomUUID());
-                change((store) => store.put(row), onSaved);
-                setName("");
-              }}
-            >
-              <input
-                aria-label="Version name"
-                placeholder="Version name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                maxLength={100}
-              />
-              <button>Save version</button>
-            </form>
-          ) : (
-            <p>Analyse a CV to save a new version.</p>
-          )}
-          {entries.map((row) => (
-            <article key={row.id}>
-              <strong>{row.name}</strong> ·{" "}
-              {row.data.updatedScore ?? row.data.analysis.match_score}%{" "}
-              {row.data.updatedScore === undefined ? "original" : "edited"}{" "}
-              match · {new Date(row.saved).toLocaleString()}
-              <div className="job-fields">
-                {row.id !== "draft" && (
-                  <>
-                    {(["company", "role", "date"] as const).map((field) => (
-                      <label key={field}>
-                        {field === "date"
-                          ? "Application date"
-                          : field === "role"
-                            ? "Position"
-                            : "Company"}
-                        <input
-                          type={field === "date" ? "date" : "text"}
-                          defaultValue={row[field]}
-                          onBlur={(e) => {
-                            if (e.target.value !== row[field])
-                              update(row, field, e.target.value);
-                          }}
-                        />
-                      </label>
-                    ))}
-                    <label>
-                      Status
-                      <select
-                        value={row.status}
-                        onChange={(e) => update(row, "status", e.target.value)}
-                      >
-                        {[
-                          "Saved",
-                          "Applied",
-                          "Interview",
-                          "Offer",
-                          "Rejected",
-                          "Withdrawn",
-                        ].map((value) => (
-                          <option key={value}>{value}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </>
-                )}
-                <button
-                  onClick={() => {
-                    if (
-                      snapshot &&
-                      !confirm(
-                        "Replace the current workspace with this version?",
-                      )
-                    )
-                      return;
-                    setAuto(false);
-                    onLoad(row.data);
-                    setOpen(false);
-                  }}
-                >
-                  Restore
-                </button>
-                <button
-                  onClick={() => {
-                    if (confirm("Delete this saved CV and application?")) {
-                      if (row.id === "draft") setAuto(false);
-                      change((store) => store.delete(row.id));
-                    }
-                  }}
-                >
-                  Delete
-                </button>
-              </div>
-            </article>
-          ))}
-          {entries.length > 0 && (
-            <button
-              onClick={() => {
-                if (
-                  confirm(
-                    "Delete all saved versions, drafts and applications in this library?",
-                  )
-                ) {
-                  setAuto(false);
-                  change((store) => store.clear());
-                }
-              }}
-            >
-              Clear saved data
-            </button>
-          )}
-        </>
+        </div>
+        <button
+          className="shelf-primary"
+          disabled={busy}
+          onClick={async () => {
+            if (await canLeave()) start();
+          }}
+        >
+          + Analyse new CV
+        </button>
+      </div>
+      {full && (
+        <p role="status">
+          Your library is full. Delete a CV to make room for a new one.
+        </p>
       )}
-      {error && <p role="alert">{error}</p>}
-    </dialog>
+      {!!rows?.length && (
+        <div className="shelf-tools">
+          <input
+            type="search"
+            placeholder="Search CVs…"
+            aria-label="Search CVs"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <select
+            aria-label="Sort CVs"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+          >
+            <option value="updated_at">Last edited</option>
+            <option value="created_at">Newest first</option>
+            <option value="name">Name A–Z</option>
+          </select>
+        </div>
+      )}
+      {!edit && error && (
+        <p role="alert">
+          {error}{" "}
+          <button
+            onClick={() => {
+              setError("");
+              setRetry((n) => n + 1);
+            }}
+          >
+            Refresh list
+          </button>
+        </p>
+      )}
+      {!rows && !error && <p role="status">Loading your CVs…</p>}
+      {rows?.length === 0 && (
+        <div className="shelf-empty">
+          <h2>Your first CV starts here.</h2>
+          <p>
+            Analyse a CV and choose Save CV to return to your edits on any
+            device.
+          </p>
+        </div>
+      )}
+      {!!rows?.length && !shown?.length && <p>No CVs match your search.</p>}
+      <div className="shelf-grid" aria-busy={busy}>
+        {shown?.map((card) => (
+          <article key={card.id}>
+            <button
+              className="shelf-open"
+              disabled={busy || card.state !== "ready"}
+              aria-label={"Continue editing " + card.name}
+              onClick={async () => {
+                if (await canLeave())
+                  void run(async () => {
+                    const data = await store.read(card);
+                    if (mounted.current) open(card, data);
+                  });
+              }}
+            >
+              <span className="shelf-sheet">
+                {card.thumbnail ? (
+                  <img src={card.thumbnail} alt="" loading="lazy" />
+                ) : (
+                  <span className="shelf-placeholder">CV</span>
+                )}
+              </span>
+              <strong>{card.name}</strong>
+            </button>
+            {card.state === "ready" ? (
+              <>
+                <button
+                  className="shelf-more"
+                  aria-label={"Options for " + card.name}
+                  aria-expanded={menu === card.id}
+                  disabled={busy}
+                  onClick={() => setMenu(menu === card.id ? "" : card.id)}
+                >
+                  •••
+                </button>
+                {menu === card.id && (
+                  <div className="shelf-menu">
+                    <button
+                      onClick={() => {
+                        setError("");
+                        setMenu("");
+                        setEdit({ card, copy: false });
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      disabled={full}
+                      onClick={() => {
+                        setError("");
+                        setMenu("");
+                        setEdit({ card, copy: true });
+                      }}
+                    >
+                      Duplicate
+                    </button>
+                    <button onClick={() => setDeleting(card)}>Delete</button>
+                  </div>
+                )}
+                <p>
+                  <b>{card.updated_score ?? card.match_score}% match</b> ·
+                  Edited{" "}
+                  <time dateTime={card.updated_at}>
+                    {new Date(card.updated_at).toLocaleDateString(undefined, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </time>
+                </p>
+              </>
+            ) : (
+              <p>
+                {card.state === "uploading"
+                  ? "Incomplete upload"
+                  : "Deletion interrupted"}{" "}
+                <button disabled={busy} onClick={() => setDeleting(card)}>
+                  {card.state === "uploading" ? "Remove" : "Retry deletion"}
+                </button>
+              </p>
+            )}
+          </article>
+        ))}
+      </div>
+      {deleting && (
+        <DeleteDialog
+          card={deleting}
+          cancel={() => setDeleting(undefined)}
+          confirm={() => discard(deleting)}
+        />
+      )}
+      {edit && (
+        <NameDialog
+          title={edit.copy ? "Duplicate CV" : "Rename CV"}
+          action={edit.copy ? "Save copy" : "Rename"}
+          initial={edit.copy ? "Copy of " + edit.card.name : edit.card.name}
+          busy={busy}
+          submit={change}
+          close={() => {
+            setEdit(undefined);
+            setError("");
+          }}
+          error={error}
+        />
+      )}
+    </main>
   );
 }

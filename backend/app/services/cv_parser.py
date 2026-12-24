@@ -41,6 +41,7 @@ URL_PATTERN = re.compile(
 LOCATION_PATTERN = re.compile(
     r"^[A-ZÀ-ÖØ-Ý][A-Za-zÀ-ÖØ-öø-ÿ' .-]+(?:,\s*[A-ZÀ-ÖØ-Ý]"
     r"[A-Za-zÀ-ÖØ-öø-ÿ' .-]+|\s*\(\d{2,5}\))$",
+    re.IGNORECASE,
 )
 TITLE_KEYWORDS = {
     "analyst",
@@ -105,6 +106,7 @@ SECTION_ALIASES = {
         "formation",
     },
     "projects": {
+        "project",
         "projects",
         "personal projects",
         "academic projects",
@@ -130,6 +132,9 @@ SECTION_ALIASES = {
     "certifications": {
         "certifications",
         "certifications awards",
+        "certificates awards",
+        "certificates and awards",
+        "certifications and awards",
         "certificates",
     },
 }
@@ -162,7 +167,17 @@ def parse_cv_text(cv_text: str) -> StructuredCv:
         detected_section = detect_section(line)
 
         if detected_section:
-            current_section = detected_section
+            current_section = (
+                "credentials"
+                if normalize_heading(line)
+                in {
+                    "certificates awards",
+                    "certifications awards",
+                    "certificates and awards",
+                    "certifications and awards",
+                }
+                else detected_section
+            )
             sections.setdefault(current_section, [])
             continue
 
@@ -170,6 +185,19 @@ def parse_cv_text(cv_text: str) -> StructuredCv:
             header_lines.append(line)
         else:
             sections[current_section].append(line)
+
+    # Mixed credential headings still need a clear boundary from education.
+    for block in split_metadata_blocks(sections.get("credentials", [])):
+        target = (
+            "awards"
+            if re.search(
+                r"\b(hackathon|award|prize|place|winner|finalist|distinction)\b",
+                block[0],
+                re.IGNORECASE,
+            )
+            else "certifications"
+        )
+        sections.setdefault(target, []).extend(block)
 
     personal_info = parse_personal_info(header_lines)
 
@@ -405,6 +433,20 @@ def parse_experience(
     return entries
 
 
+def normalize_shared_year_dates(lines: list[str]) -> list[str]:
+    month = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?"
+    # Expand shared-year ranges, for example March–June 2026.
+    return [
+        re.sub(
+            rf"\b({month})\s*([-–—])\s*({month})\s+(\d{{4}})\b",
+            lambda match: f"{match[1]} {match[4]} {match[2]} {match[3]} {match[4]}",
+            line,
+            flags=re.IGNORECASE,
+        )
+        for line in lines
+    ]
+
+
 def parse_experience_entry(
     header_lines: list[str],
     bullets: list[str],
@@ -412,13 +454,21 @@ def parse_experience_entry(
     if not header_lines:
         return None
 
+    header_lines = normalize_shared_year_dates(header_lines)
     dates = extract_date_range(header_lines)
     location = extract_experience_location(header_lines)
-    title_and_company_lines = [
-        line
-        for line in header_lines
-        if not contains_date_range(line) and not is_location_line(line)
-    ]
+    title_and_company_lines = []
+    for line in header_lines:
+        parts = [
+            part.strip()
+            for part in line.split("|")
+            if part.strip()
+            and not contains_date_range(part)
+            and not contains_single_date(part)
+            and not is_location_line(part)
+        ]
+        if parts:
+            title_and_company_lines.append(" | ".join(parts))
 
     job_title, company = parse_job_title_and_company(title_and_company_lines)
     if job_title is None or company is None:
@@ -502,7 +552,7 @@ def extract_experience_location(lines: Iterable[str]) -> str | None:
             for part in line.split("|"):
                 stripped_part = part.strip()
                 if is_location_line(stripped_part):
-                    return stripped_part
+                    return re.sub(r"\s*,\s*", ", ", stripped_part)
 
     return None
 
@@ -571,26 +621,57 @@ def starts_new_education_entry(
     line: str,
     current_block: list[str],
 ) -> bool:
-    if is_bullet_line(line):
+    if (
+        is_bullet_line(line)
+        or is_location_line(line)
+        or is_education_description(line)
+        or contains_date_range(line)
+        or contains_single_date(line)
+    ):
         return False
 
     parsed_current_entry = parse_education_entry(current_block)
     if parsed_current_entry is None:
         return False
 
-    return is_likely_institution(line) or is_likely_degree(line)
+    complete = any(
+        contains_date_range(part) or contains_single_date(part)
+        for previous in normalize_shared_year_dates(current_block)
+        for part in previous.split("|")
+    )
+    if complete:
+        return True
+    # A school followed by a degree and a supplementary qualification is one entry.
+    if is_likely_degree(line):
+        return False
+    return bool(parsed_current_entry.institution) and is_likely_institution(line)
 
 
 def parse_education_entry(
     lines: list[str],
 ) -> EducationItem | None:
+    lines = [
+        part.strip()
+        for line in normalize_shared_year_dates(lines)
+        for part in (
+            re.split(r"\s*[|·]\s*", line) if not is_bullet_line(line) else [line]
+        )
+        if part.strip()
+    ]
     dates = extract_date_range(lines)
+    if dates.start_date is None:
+        for line in lines:
+            match = SINGLE_DATE_PATTERN.fullmatch(line)
+            if match:
+                dates = DateRange(start_date=match.group(1))
+                break
     location = extract_education_location(lines)
     core_lines = [
         line
         for line in lines
         if not is_bullet_line(line)
         and not contains_date_range(line)
+        and not contains_single_date(line)
         and not is_location_line(line)
     ]
     degree, institution = parse_degree_and_institution(core_lines)
@@ -600,7 +681,7 @@ def parse_education_entry(
 
     field_of_study = extract_field_of_study(degree)
     description = extract_education_description(
-        lines,
+        core_lines,
         degree=degree,
         institution=institution,
     )
@@ -640,7 +721,7 @@ def parse_degree_and_institution(
         return degree, institution
 
     if len(lines) < 2:
-        return None, None
+        return (degree, "") if degree is not None else (None, None)
 
     first_line = lines[0]
     second_line = lines[1]
@@ -693,13 +774,13 @@ def extract_field_of_study(degree: str) -> str | None:
 def extract_education_location(lines: Iterable[str]) -> str | None:
     for line in lines:
         if is_location_line(line):
-            return line
+            return re.sub(r"\s*,\s*", ", ", line)
 
         if contains_date_range(line) and "|" in line:
             for part in line.split("|"):
                 stripped_part = part.strip()
                 if is_location_line(stripped_part):
-                    return stripped_part
+                    return re.sub(r"\s*,\s*", ", ", stripped_part)
 
     return None
 
@@ -727,7 +808,21 @@ def extract_details(lines: Iterable[str]) -> list[str]:
     return [clean_bullet(line) for line in lines if is_bullet_line(line)]
 
 
+def is_education_description(line: str) -> bool:
+    return (
+        re.match(
+            r"^(?:admitted|admission|accepted|incoming|enrolled|thesis|"
+            r"relevant coursework|coursework|major)\b",
+            line.strip(),
+            re.IGNORECASE,
+        )
+        is not None
+    )
+
+
 def is_likely_degree(line: str) -> bool:
+    if is_education_description(line):
+        return False
     normalized_words = {
         normalize_heading(word) for word in line.replace(".", "").split()
     }
@@ -783,6 +878,23 @@ def parse_project_entry(
 ) -> ProjectItem | None:
     if not header_lines:
         return None
+
+    header_lines = normalize_shared_year_dates(header_lines)
+    # Project headings often put their title and dates on the same line.
+    header_lines = [
+        part.strip()
+        for line in header_lines
+        for part in (
+            line.split("|")
+            if "|" in line
+            and (
+                contains_date_range(line)
+                or any(contains_single_date(part) for part in line.split("|"))
+            )
+            else [line]
+        )
+        if part.strip()
+    ]
 
     dates = extract_project_dates(header_lines)
     location = extract_project_location(header_lines)
@@ -934,17 +1046,27 @@ def parse_skill_groups(
     return groups
 
 
-def parse_languages(
-    lines: list[str],
-) -> list[LanguageItem]:
-    languages: list[LanguageItem] = []
+LANGUAGE_LEVEL = (
+    r"(?:[ABC][12]|native|fluent|bilingual|advanced|intermediate|"
+    r"beginner|basic|conversational)"
+)
 
+
+def parse_languages(lines: list[str]) -> list[LanguageItem]:
+    languages: list[LanguageItem] = []
     for line in lines:
         clean_line = clean_bullet(line) if is_bullet_line(line) else line
+        if re.fullmatch(
+            rf"{LANGUAGE_LEVEL}(?:\s*\([^)]*\))?", clean_line, re.IGNORECASE
+        ):
+            if languages and languages[-1].proficiency is None:
+                languages[-1].proficiency = extract_language_proficiency(clean_line)
+                languages[-1].certification = extract_language_certification(clean_line)
+                languages[-1].score = extract_language_score(clean_line)
+            continue
         language = parse_language_line(clean_line)
         if language is not None:
             languages.append(language)
-
     return languages
 
 
@@ -972,6 +1094,18 @@ def parse_language_line(line: str) -> LanguageItem | None:
                     score=extract_language_score(proficiency),
                 )
 
+    inline = re.fullmatch(
+        rf"(.+?)\s+({LANGUAGE_LEVEL}(?:\s*\([^)]*\))?)", line, re.IGNORECASE
+    )
+    if inline:
+        language, value = inline.groups()
+        return LanguageItem(
+            language=language.strip(),
+            proficiency=extract_language_proficiency(value),
+            certification=extract_language_certification(value),
+            score=extract_language_score(value),
+        )
+
     match = re.fullmatch(r"(.+?)\s+\((.+)\)", line)
     if match:
         return LanguageItem(
@@ -995,7 +1129,9 @@ def extract_language_certification(value: str) -> str | None:
     match = re.search(r"\((.+)\)", value)
     if match:
         certification = match.group(1).strip()
-        certification_match = re.fullmatch(r"(.+?)\s+(\d{2,4})", certification)
+        certification_match = re.fullmatch(
+            r"(.+?)\s+(\d{2,4}(?:/\d{2,4})?)", certification
+        )
         if certification_match:
             return certification_match.group(1).strip()
 
@@ -1006,7 +1142,7 @@ def extract_language_certification(value: str) -> str | None:
 
 
 def extract_language_score(value: str) -> str | None:
-    match = re.search(r"\b\d{2,4}\b", value)
+    match = re.search(r"\b\d{2,4}(?:/\d{2,4})?\b", value)
     if match:
         return match.group(0)
 
@@ -1039,6 +1175,7 @@ def parse_award_entry(lines: list[str]) -> AwardItem | None:
         and extract_labeled_value([line], "placement") is None
         and not is_date_metadata_line(line)
         and not is_year_line(line)
+        and not contains_single_date(line)
     ]
     title, organization = parse_title_and_optional_organization(core_lines)
 
@@ -1093,6 +1230,7 @@ def parse_certification_entry(lines: list[str]) -> CertificationItem | None:
             and not is_date_metadata_line(line)
             and not is_url_only_line(line)
             and not is_year_line(line)
+            and not contains_single_date(line)
         ]
     )
     if name is None:
@@ -1143,6 +1281,7 @@ def starts_new_metadata_block(
         is_bullet_line(current_line)
         or is_date_metadata_line(current_line)
         or is_year_line(current_line)
+        or contains_single_date(current_line)
         or is_url_only_line(current_line)
         for current_line in current_block
     )
@@ -1222,6 +1361,7 @@ def is_plain_metadata_title(line: str) -> bool:
         not is_bullet_line(line)
         and parse_labeled_line(line) is None
         and not is_year_line(line)
+        and not contains_single_date(line)
         and not is_url_only_line(line)
     )
 

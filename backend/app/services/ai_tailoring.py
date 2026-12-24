@@ -67,6 +67,8 @@ Strict Guardrail:
 Do not invent, estimate, infer, or exaggerate skills, metrics, companies,
 job titles, responsibilities, qualifications, dates, or timeline facts that
 are not explicitly present in the candidate's CV.
+Keep precise technology, tool, certification and job-title names. Their repetition
+in different sections is legitimate; do not substitute vague synonyms to reduce it.
 
 Output Format:
 Return JSON only:
@@ -115,6 +117,11 @@ Rules:
    could not be applied.
 9. For every edited field, include the complete new text verbatim in the reply
    and identify its CV section so the user can review it before applying.
+10. Preserve precise technology, tool, certification and job-title names. Their
+    recurrence across sections is legitimate. Vary opening verbs only when the
+    replacement accurately reflects the same responsibility. If wording such as
+    'responsible for' leaves the actual contribution unclear, ask the candidate
+    what they personally did and leave that text unchanged until clarified.
 
 Output:
 Return valid JSON only with this shape:
@@ -238,6 +245,10 @@ Do not add, infer, estimate, or imply new technologies, metrics, responsibilitie
 employers, products, industries, outcomes, achievements, seniority, dates, or scope.
 Do not invent measurable impact. For strengthen_impact, if no metric or result exists,
 improve clarity without adding one.
+Do not replace precise technical terms with vague synonyms just to reduce repetition.
+Change an opening verb only when it preserves the original responsibility. If a
+generic phrase does not establish a specific contribution, keep it rather than
+inventing hands-on implementation or leadership.
 
 Output:
 Return JSON only:

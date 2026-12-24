@@ -69,7 +69,8 @@ export function CvConversation({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if(messages.length) messagesEndRef.current?.scrollIntoView?.({ behavior: "smooth" });
+    const scroller=messagesEndRef.current?.parentElement;
+    if(messages.length&&scroller)scroller.scrollTop=scroller.scrollHeight;
   }, [messages, isSending]);
 
   const latestAssistantIndex = messages.reduce(

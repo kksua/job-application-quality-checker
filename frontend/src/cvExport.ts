@@ -1,3 +1,6 @@
+import assetStyles from "./cvAssets.css?inline";
+import typographyStyles from "./cvTypography.css?inline";
+import blueProfessionalStyles from "./blueProfessional.css?inline";
 const EXPORT_CSS = `
 @page {
   size: A4;
@@ -524,6 +527,11 @@ body {
 // Clones only the printable CV pages and strips edit-only controls before export.
 function cleanPreviewElement(previewElement: HTMLElement): HTMLElement {
   const clone = previewElement.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll("[data-suggestion-highlight]").forEach(element=>{
+    element.removeAttribute("data-suggestion-highlight");
+    element.removeAttribute("data-suggestion-matches");
+    element.removeAttribute("data-highlight-style");
+  });
   const originalTextareas =
     previewElement.querySelectorAll<HTMLTextAreaElement>(
       "textarea.cv-preview-editable",
@@ -592,7 +600,10 @@ function exportHtml(previewElement: HTMLElement): string {
   <head>
     <meta charset="utf-8" />
     <title>CV Export</title>
-    <style>${EXPORT_CSS}</style>
+    <style>${EXPORT_CSS}
+${blueProfessionalStyles}
+${typographyStyles}
+${assetStyles}</style>
   </head>
   <body>${previewClone.outerHTML}</body>
 </html>`;

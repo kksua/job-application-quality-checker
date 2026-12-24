@@ -1,0 +1,56 @@
+TEST CANDIDATE
+Engineering Graduate | Applied AI, RAG & Software Testing
+candidate@example.com Paris, France LinkedIn GitHub
+Summary
+Engineering graduate with experience developing RAG applications, integrating LLM APIs and testing software. Built an
+article-analysis agent that reduced manual review time by 60%, alongside AI-powered personal projects. Interested in
+evaluating evidence alignment, identifying unsupported claims and contributing to reproducible research on RAG
+reliability.
+SKILLS
+Programming & Data
+Python, SQL, JavaScript
+AI & Prototyping
+RAG, OpenAI API, Gemini API, n8n, Coze, FastAPI
+Testing & Development Tools
+pytest, Vitest, Playwright, Postman, Git, Docker
+Collaboration & Communication
+Requirements gathering, technical communication, teamwork,
+mentoring
+PROFESSIONAL EXPERIENCE
+Rivière Yuan EdTech Lyon, France
+Full-Stack Developer and Generative AI Intern June 2025 – October 2025
+•Developed a RAG article-analysis agent, reducing manual review time by 60%.
+•Performed unit and functional testing and resolved defects before release.
+•Built features for a bilingual educational platform using React, TypeScript, Node.js and PostgreSQL.
+•Optimised PostgreSQL pagination, reducing transferred data by 70% and response time from approximately five
+seconds to one.
+•Collaborated with clients to clarify requirements and prioritise improvements.
+Art & Science Node Berlin, Germany
+Erasmus Technical Intern, Web Development July 2024 – September 2024
+•Designed and launched a European project website in eight weeks using HTML, CSS, JavaScript and WordPress.
+•Integrated 2 interactive Three.js models and improved performance through media optimisation and lazy loading.
+•Mentored two junior interns in WordPress and web development fundamentals.
+PROJECTS
+AI Research Digest | n8n, JavaScript, OpenAI API, Gmail December 2026 – Present
+•Built a research-monitoring workflow with topic-based ranking, abstract-based AI summaries, persistent
+deduplication and execution logging.
+Joblyst | Job Application Quality Checker | TypeScript, React, Python, OpenAI API August 2026 – Present
+•Built a job application quality checker using React, TypeScript, Python and the OpenAI API.
+Montgomery Risk Explorer | JavaScript, Bright Data, REST APIs, Gemini AI March 2026
+•Combined open data with Facebook and Reddit posts collected through web scraping, contributing to an interactive
+neighbourhood insights prototype delivered in 3 days.
+EDUCATION
+ISC Paris Paris, France • 2027 – Expected 2028
+MSc International Marketing | Admission confirmed
+ESIGELEC Rouen, France • 2022 – 2026
+Diplôme d’ingénieur in Digital Services Engineering (Master’s level)
+AWARDS
+Med’ing Hackathon, 3rd Place September 2024
+•Built a speech-to-text solution with Python and Docker, achieving a 97.4% F1 score.
+LANGUAGES
+English
+Fluent
+French
+B2 (TCF 435/699)
+Sinhala
+Native

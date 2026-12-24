@@ -1,0 +1,25 @@
+Junior Full-Stack Developer
+
+We are looking for a Junior Full-Stack Developer to join our product engineering team in Paris.
+
+You will contribute to the development of modern web applications across both frontend and backend systems. You will work closely with engineers and product team members to build reliable features, integrate APIs and improve application performance.
+
+Responsibilities:
+- Develop responsive frontend features using React and TypeScript.
+- Build and maintain backend APIs using Python and FastAPI.
+- Work with PostgreSQL databases.
+- Integrate REST APIs and external services.
+- Write clean, maintainable and tested code.
+- Participate in debugging, code reviews and application performance improvements.
+- Support deployment and development workflows using Git and Docker.
+
+Requirements:
+- Degree in Software Engineering, Computer Science or a related field.
+- Hands-on experience with React and TypeScript.
+- Experience with Python and FastAPI.
+- Knowledge of PostgreSQL and REST APIs.
+- Familiarity with Git and Docker.
+- Good communication skills in English.
+- early in career
+
+The position is based in Paris with a hybrid working model.

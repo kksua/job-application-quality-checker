@@ -1,3 +1,6 @@
+import { useLiveReview } from "./useLiveReview";
+import { askConfirmation } from "./confirmation";
+import {readCvPreviewText} from "./cvDocumentText";
 import { Navigation } from "./Navigation";
 import { AnalysisReport, Suggestions } from "./AnalysisReport";
 import { OriginalEditor } from "./OriginalEditor";
@@ -8,22 +11,30 @@ import {
   syncTemplate,
   type Original,
 } from "./original";
-import { CV_TEMPLATES, type CvTemplate } from "./templates";
+import {CV_TEMPLATES,type CvTemplate} from "./templates";
 type Revision = { pdf: Original; cv: StructuredCv | null };
-import type { Library as LibraryComponent, Snapshot } from "./Library";
+import { Library, NameDialog } from "./Library";
+import { useSavedCv } from "./useSavedCv";
+import { stableKey, type Documents, type Snapshot } from "./api/documents";
 import { Allowance, ScoreReview } from "./ScoreReview";
 import type { Layout } from "./CvPreview";
-import { useRef, useState, useMemo, useCallback } from "react";
+import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 
 import { analyseTextApplication } from "./api/analysis";
 import { importPdf, parseCv } from "./api/cv";
 import { generateTailoringSuggestions, rewriteBullet } from "./api/tailoring";
+import { EditorWorkspace } from "./EditorWorkspace";
+import { HighlightCvButton } from "./HighlightCvButton";
+import { FloatingAssistant } from "./FloatingAssistant";
 import { CvConversation } from "./CvConversation";
 import { CvPreview } from "./CvPreview";
 import type { AnalysisResponse, TailoringResponse } from "./types/analysis";
 import type { StructuredCv } from "./types/cv";
 
 import "./App.css";
+import "./layoutEditor.css";
+import "./cvTypography.css";
+import "./cvAssets.css";
 
 const number = new Intl.NumberFormat("en");
 function words(text: string) {
@@ -34,14 +45,17 @@ function words(text: string) {
 type CvInputMode = "text" | "pdf";
 
 function App({
-  owner,
-  library: Library,
+  store,
+  signIn,
+  leaveRef,
   account,
 }: {
-  owner?: string;
-  library?: typeof LibraryComponent;
+  store?: Documents;
+  signIn?: () => void;
+  leaveRef?: React.RefObject<() => boolean | Promise<boolean>>;
   account?: React.ReactNode;
 }) {
+  const [naming, setNaming] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
 
   const [cvInputMode, setCvInputMode] = useState<CvInputMode>("pdf");
@@ -94,6 +108,7 @@ function App({
   const [design, setDesign] = useState<CvTemplate>();
   const [finishVersion, setFinishVersion] = useState<string>();
   const [exportHost, setExportHost] = useState<HTMLDivElement | null>(null);
+  const [originalToolsHost,setOriginalToolsHost]=useState<HTMLDivElement|null>(null);
   const [exportedVersion, setExportedVersion] = useState<string>();
   function clearHistory() {
     setFinishVersion(undefined);
@@ -135,7 +150,7 @@ function App({
   const [lastScore, setLastScore] = useState<{ key: string; score: number }>();
   const reviewKey = useMemo(
     () =>
-      JSON.stringify([
+      stableKey([
         structuredCv,
         layout,
         jobDescription,
@@ -145,6 +160,11 @@ function App({
       ]),
     [structuredCv, layout, jobDescription, cvText, pdf],
   );
+  const readCurrentPreview = useCallback(() => pdf?.active ? content(pdf) : Array.from(
+    resultsRef.current?.querySelectorAll<HTMLElement>(".cv-preview-content") ?? [],
+  ).map(readCvPreviewText).join("\n"), [pdf]);
+  const liveReview = useLiveReview({analysis:analysisResult,draftKey:reviewKey,readText:readCurrentPreview,enabled:!!(structuredCv||pdf)&&(!pdf?.active||readyPdf===pdf),reviewInitial:pdf?.active?Object.keys(pdf.edits).length>0:structuredCv!==originalStructuredCv});
+  useEffect(()=>{window.dispatchEvent(new Event("joblyst:clear-highlights"))},[liveReview.result]);
   const markExported = useCallback(
     () => setExportedVersion(reviewKey),
     [reviewKey],
@@ -154,9 +174,10 @@ function App({
   const canExport = !!analysisResult && !!(structuredCv || pdf);
   const snapshot = useMemo(
     () =>
-      Library && canExport && analysisResult
+      store && !isLoading && canExport && analysisResult
         ? {
             cvText,
+            sourceFile: selectedFile ?? undefined,
             pdf,
             cv: structuredCv,
             original: originalStructuredCv,
@@ -167,8 +188,10 @@ function App({
           }
         : null,
     [
-      Library,
+      store,
+      isLoading,
       canExport,
+      selectedFile,
       pdf,
       structuredCv,
       originalStructuredCv,
@@ -179,6 +202,14 @@ function App({
       updatedScore,
     ],
   );
+  const savedCv = useSavedCv(store, snapshot);
+  const { allowChange } = savedCv;
+  useEffect(() => {
+    if (leaveRef) leaveRef.current = allowChange;
+    return () => {
+      if (leaveRef) leaveRef.current = () => true;
+    };
+  }, [leaveRef, allowChange]);
   const [imported, setImported] =
     useState<Awaited<ReturnType<typeof importPdf>>>();
   const [reading, setReading] = useState(false);
@@ -187,13 +218,16 @@ function App({
   function restore(saved: Snapshot) {
     generation.current++;
     setReading(false);
+    setIsTailoring(false);
+    setParserMessage(null);
     setIsLoading(false);
     clearHistory();
     setPdf(saved.pdf);
-    setCvInputMode(saved.pdf ? "pdf" : "text");
-    setSelectedFile(saved.pdf?.file ?? null);
+    const sourceFile = saved.sourceFile ?? saved.pdf?.file;
+    setCvInputMode(sourceFile ? "pdf" : "text");
+    setSelectedFile(sourceFile ?? null);
     setImported(
-      saved.pdf ? { text: saved.cvText, cv: saved.original } : undefined,
+      sourceFile ? { text: saved.cvText, cv: saved.original } : undefined,
     );
     setErrorMessage(null);
     resetTailoring();
@@ -202,12 +236,13 @@ function App({
     setStructuredCv(saved.cv);
     setOriginalStructuredCv(saved.original);
     setLayout(saved.layout);
+    setDesign(saved.layout?.template);
     setAnalysisResult(saved.analysis);
     setLastScore(
       saved.updatedScore === undefined
         ? undefined
         : {
-            key: JSON.stringify([
+            key: stableKey([
               saved.cv,
               saved.layout,
               saved.jobDescription,
@@ -221,6 +256,7 @@ function App({
     setVersion((v) => v + 1);
   }
   async function loadFile(file: File) {
+    if (!(await allowChange())) return;
     const id = ++generation.current;
     setIsLoading(false);
     setSelectedFile(file);
@@ -246,7 +282,8 @@ function App({
     }
   }
 
-  function removeFile(): void {
+  async function removeFile() {
+    if (!(await allowChange())) return;
     setIsLoading(false);
     setErrorMessage(null);
     generation.current++;
@@ -268,6 +305,14 @@ function App({
     setUseSuggestedSummary(false);
   }
 
+  async function changeInput(setValue: (value: string) => void, value: string) {
+    // Update controlled fields synchronously unless a decision is needed.
+    const allowed = allowChange();
+    if (allowed !== true && !(await allowed)) return;
+    setValue(value);
+    invalidateAnalysis();
+  }
+
   function invalidateAnalysis() {
     if (isLoading) {
       generation.current++;
@@ -277,6 +322,7 @@ function App({
   }
 
   function resetResults(): void {
+    savedCv.detach();
     clearHistory();
     setPdf(undefined);
     setAnalysisResult(null);
@@ -292,7 +338,9 @@ function App({
   const jobReady =
     jobDescription.trim().length >= 20 && jobDescription.length <= 30000;
 
-  async function handleAnalyse(): Promise<void> {
+  async function handleAnalyse(reanalyse = false): Promise<void> {
+    if (!(await allowChange(reanalyse))) return;
+    savedCv.detach();
     clearHistory();
     setPdf(undefined);
     setErrorMessage(null);
@@ -417,6 +465,7 @@ function App({
 
       if (id === generation.current) {
         setTailoringResult(result);
+        window.dispatchEvent(new Event("joblyst:open-suggestions"));
       }
     } catch (error) {
       setTailoringError(
@@ -424,6 +473,7 @@ function App({
           ? error.message
           : "AI tailoring suggestions could not be generated.",
       );
+      window.dispatchEvent(new Event("joblyst:open-suggestions"));
     } finally {
       setIsTailoring(false);
     }
@@ -492,57 +542,7 @@ function App({
     section.scrollIntoView?.({ block: "start" });
   }
 
-  const tools = (
-    <>
-      {(pdf || structuredCv) && (
-        <section className="panel-v2 design-switch">
-          <div className="pdf-tools">
-            <label>
-              CV design
-              <select
-                value={
-                  pdf?.active
-                    ? "original"
-                    : (layout?.template ?? design ?? "classic")
-                }
-                onChange={(e) => switchDesign(e.target.value)}
-              >
-                {pdf && <option value="original">Original CV</option>}
-                {CV_TEMPLATES.map((t) => (
-                  <option disabled={!structuredCv} key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {pdf && (
-              <>
-                <button disabled={!past.length} onClick={() => undo()}>
-                  Undo edit
-                </button>
-                <button disabled={!future.length} onClick={() => undo(true)}>
-                  Redo edit
-                </button>
-              </>
-            )}
-          </div>
-          {pdf &&
-            (pdf.separate ? (
-              <p role="status">
-                Some text could not be matched across designs. Those edits stay
-                in their own design. Check both versions before exporting.
-              </p>
-            ) : (
-              <small>
-                Matching text carries across designs. Check the preview after
-                switching.
-              </small>
-            ))}
-        </section>
-      )}
-      {structuredCv && !pdf?.active && (
-        <div className="cv-editor-controls-slot" ref={setEditorControlsHost} />
-      )}
+  const tailoringControls = (<>
       {!tailoringResult && (
         <button
           type="button"
@@ -563,32 +563,158 @@ function App({
       <p className="tool-hint">
         Rewrite your headline and summary using only information in your CV.
       </p>
-      {canExport && (
-        <button
-          className="continue-export"
-          onClick={() => navigateTo("finish")}
-        >
-          Continue to export <span aria-hidden="true">→</span>
-        </button>
-      )}
+  </>);
+  const tools = (
+    <>
+
+      {structuredCv && <div className="cv-editor-controls-slot" ref={setEditorControlsHost}/>}
+      {pdf?.active && structuredCv && <CvPreview
+        controlsOnly key={version} cv={structuredCv} onCvChange={changeCv}
+        historyActions={<div className="cv-history-actions">
+        <button type="button" aria-label="Undo original PDF edit" disabled={!past.length} onClick={()=>undo()} title="Undo"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12"/></svg></button>
+        <button type="button" aria-label="Redo original PDF edit" disabled={!future.length} onClick={()=>undo(true)} title="Redo"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0 0 12"/></svg></button>
+      </div>}
+        initialTemplate={design} initialLayout={layout} onLayout={setLayout}
+        controlsHost={editorControlsHost} onOriginal={()=>{}} onSelectTemplate={switchDesign}
+      />}
+      {!pdf?.active && tailoringControls}
     </>
   );
+  const saveControls = canExport && !isLoading && (store || signIn) && (
+    <div className="save-strip">
+      {store && savedCv.card && (
+        <span role="status">
+          {savedCv.card.name} ·{" "}
+          {savedCv.saving
+            ? "Saving…"
+            : savedCv.error
+              ? "Save failed"
+              : savedCv.dirty
+                ? "Unsaved edits"
+                : "Saved"}
+        </span>
+      )}
+      {store && savedCv.error && !naming && (
+        <span role="alert">{savedCv.error}</span>
+      )}
+      {store && savedCv.card && (savedCv.error || savedCv.dirty) && (
+        <button disabled={savedCv.saving} onClick={() => void savedCv.save()}>
+          {savedCv.error ? "Retry" : "Save now"}
+        </button>
+      )}
+      <button
+        disabled={savedCv.saving}
+        onClick={() => (store ? setNaming(true) : signIn?.())}
+      >
+        {!store ? "Sign in to save" : savedCv.card ? "Save a copy" : "Save CV"}
+      </button>
+    </div>
+  );
+  function showEditor() {
+    setLibraryOpen(false);
+    window.scrollTo?.(0, 0);
+  }
   return (
     <>
-      <Navigation>
-        {Library && (
-          <div className="site-actions">
+      <Navigation onHome={libraryOpen ? showEditor : undefined}>
+        {store && (
+          <nav aria-label="Workspace">
             <button
-              className="account-link"
-              onClick={() => setLibraryOpen(true)}
+              aria-current={!libraryOpen ? "page" : undefined}
+              onClick={showEditor}
             >
-              Saved CVs
+              Analyse
             </button>
-            {account}
-          </div>
+            <button
+              aria-current={libraryOpen ? "page" : undefined}
+              disabled={savedCv.saving || isLoading}
+              onClick={async () => {
+                if (
+                  savedCv.card &&
+                  savedCv.dirty &&
+                  !savedCv.error &&
+                  !(await savedCv.save())
+                )
+                  return;
+                setLibraryOpen(true);
+                window.scrollTo?.(0, 0);
+              }}
+            >
+              My CVs
+            </button>
+          </nav>
         )}
+        {account && <div className="site-actions">{account}</div>}
       </Navigation>
-      <main id="analyse" className="app-shell">
+      {store && naming && snapshot && (
+        <NameDialog
+          title={savedCv.card ? "Save a copy" : "Save CV"}
+          initial={
+            savedCv.card
+              ? "Copy of " + savedCv.card.name
+              : (selectedFile?.name.replace(/\.pdf$/i, "") ?? "")
+          }
+          action={savedCv.card ? "Save copy" : "Save CV"}
+          busy={savedCv.saving}
+          error={savedCv.copyError}
+          close={() => {
+            savedCv.clearCopyError();
+            setNaming(false);
+          }}
+          submit={async (name) => {
+            if (await savedCv.save(name)) setNaming(false);
+          }}
+        >
+          <p>
+            Save your CV, uploaded PDF when present, job description and scores
+            privately to your account. Applied edits will save automatically.
+          </p>
+        </NameDialog>
+      )}
+      {store && libraryOpen && (
+        <Library
+          store={store}
+          canLeave={async () =>
+            (await allowChange()) &&
+            (!!snapshot ||
+              !(selectedFile || cvText || jobDescription) ||
+              askConfirmation({
+                section: "Analyse",
+                title: "Discard your current inputs?",
+                detail: "Your current CV and job description will be cleared.",
+                action: "Discard",
+                destructive: true,
+              }))
+          }
+          open={(card, data) => {
+            restore(data);
+            savedCv.attach(card, data);
+            setLibraryOpen(false);
+            requestAnimationFrame(() => navigateTo("review"));
+          }}
+          start={() => {
+            generation.current++;
+            resetResults();
+            setReading(false);
+            setIsTailoring(false);
+            setIsLoading(false);
+            setImported(undefined);
+            setSelectedFile(null);
+            setCvText("");
+            setJobDescription("");
+            setErrorMessage(null);
+            setCvInputMode("pdf");
+            setLayout(undefined);
+            setLastScore(undefined);
+            showEditor();
+          }}
+          renamed={savedCv.renamed}
+          removed={(card) => {
+            if (card.id === savedCv.card?.id) savedCv.detach();
+          }}
+        />
+      )}
+      <main id="analyse" className="app-shell" hidden={libraryOpen}>
         <section className="hero">
           <h1>
             Analyse. Refine. <span>Apply.</span>
@@ -631,15 +757,6 @@ function App({
                 steps[currentStep].label}
           </span>
         </section>
-        {Library && (
-          <Library
-            owner={owner}
-            snapshot={snapshot}
-            onLoad={restore}
-            open={libraryOpen}
-            setOpen={setLibraryOpen}
-          />
-        )}
         <section
           className="workspace"
           id="details"
@@ -658,8 +775,9 @@ function App({
                   <button
                     type="button"
                     className={cvInputMode === "text" ? "active" : ""}
-                    onClick={() => {
+                    onClick={async () => {
                       if (cvInputMode === "text") return;
+                      if (!(await allowChange())) return;
                       generation.current++;
                       setReading(false);
                       setImported(undefined);
@@ -675,8 +793,9 @@ function App({
                   <button
                     type="button"
                     className={cvInputMode === "pdf" ? "active" : ""}
-                    onClick={() => {
+                    onClick={async () => {
                       if (cvInputMode === "pdf") return;
+                      if (!(await allowChange())) return;
                       setCvInputMode("pdf");
                       setErrorMessage(null);
                       invalidateAnalysis();
@@ -769,10 +888,9 @@ function App({
                             aria-label="Review extracted text before analysis"
                             className="large-textarea"
                             value={cvText}
-                            onChange={(event) => {
-                              setCvText(event.target.value);
-                              invalidateAnalysis();
-                            }}
+                            onChange={(event) =>
+                              changeInput(setCvText, event.target.value)
+                            }
                           />
                         </label>
                       </details>
@@ -783,10 +901,9 @@ function App({
                 <textarea
                   className="large-textarea"
                   value={cvText}
-                  onChange={(event) => {
-                    setCvText(event.target.value);
-                    invalidateAnalysis();
-                  }}
+                  onChange={(event) =>
+                    changeInput(setCvText, event.target.value)
+                  }
                   placeholder="Paste your CV text here..."
                   aria-label="CV text"
                 />
@@ -804,10 +921,9 @@ function App({
               <textarea
                 className="large-textarea"
                 value={jobDescription}
-                onChange={(event) => {
-                  setJobDescription(event.target.value);
-                  invalidateAnalysis();
-                }}
+                onChange={(event) =>
+                  changeInput(setJobDescription, event.target.value)
+                }
                 placeholder="Paste the complete job description here..."
                 aria-label="Job description"
               />
@@ -818,7 +934,7 @@ function App({
           <button
             type="button"
             className="analyse-button"
-            onClick={handleAnalyse}
+            onClick={() => void handleAnalyse()}
             disabled={isLoading || reading}
           >
             {isLoading ? (
@@ -849,77 +965,41 @@ function App({
           >
             <AnalysisReport
               result={analysisResult}
+              review={liveReview.result ?? undefined}
+              updated={!!analysisResult.original_analysis}
               onRun={() => {
-                if (
-                  window.confirm(
-                    "Re-run analysis from the inputs above? This will replace your current edits.",
-                  )
-                )
-                  void handleAnalyse();
+                const button = resultsRef.current?.querySelector<HTMLButtonElement>(".cv-canvas-actions .primary");
+                if (button) button.click(); else void handleAnalyse(true);
               }}
             />
-            <section id="tailor">
-              <h2>Tailor your CV</h2>
-              <p className="tailor-intro">
-                Review suggestions alongside your CV. AI changes are applied
-                only when you accept them.
-              </p>
-              {pdfError && (
-                <p role="status">Original layout unavailable. {pdfError}</p>
-              )}
-
-              <div className="tailor-grid">
-                {!pdf?.active && <aside className="tools">{tools}</aside>}
-                {pdf?.active ? (
-                  <OriginalEditor
-                    tools={tools}
-                    key={version}
-                    pdf={pdf}
-                    onReady={setReadyPdf}
-                    exportHost={exportHost}
-                    onExport={markExported}
-                    job={jobDescription}
-                    onApply={(block, value) =>
-                      commit(editBlock(pdf, structuredCv, block, value))
-                    }
-                  />
-                ) : structuredCv ? (
-                  <div className="cv-conversation-workspace" key={version}>
-                    <CvPreview
-                      exportHost={exportHost}
-                      onExport={markExported}
-                      initialTemplate={design}
-                      initialLayout={layout}
-                      onLayout={setLayout}
-                      cv={structuredCv}
-                      onCvChange={changeCv}
-                      controlsHost={editorControlsHost}
-                      onRewriteBullet={async ({ bullet, cvContext }) => {
-                        const result = await rewriteBullet({
-                          bullet,
-                          cvContext,
-                          jobDescription,
-                        });
-
-                        return result.rewrittenBullet;
-                      }}
-                    />
-                  </div>
-                ) : (
-                  <section
-                    className="cv-preview-empty"
-                    role={parserMessageIsError ? "alert" : "status"}
-                  >
-                    <h2>Structured CV preview unavailable</h2>
-
-                    <p>
-                      {parserMessage ??
-                        "No editable CV preview is available for this analysis."}
-                    </p>
-                  </section>
-                )}
-
-                <aside className="tips">
+            <EditorWorkspace
+              bottomControls={(structuredCv || pdf) && (
+              <ScoreReview
+                key={reviewKey}
+                savedScore={updatedScore}
+                original={analysisResult.original_analysis ?? analysisResult}
+                jobDescription={jobDescription}
+                disabled={pdf?.active && readyPdf !== pdf}
+                readPreview={readCurrentPreview}
+                onScore={(score) => setLastScore({ key: reviewKey, score })}
+                onReanalyse={(updated) => {
+                  setAnalysisResult({...updated, original_analysis: analysisResult.original_analysis ?? analysisResult});
+                  requestAnimationFrame(() => {
+                    resultsRef.current?.focus({preventScroll:true});
+                    resultsRef.current?.scrollIntoView({block:"start", behavior:window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+                  });
+                }}
+              />
+            )}
+              tools={!pdf?.active?tools:null}
+              onToolsHost={setOriginalToolsHost}
+              saveControls={saveControls} onExportHost={setExportHost}
+              saveHint={!store?"Your edits are temporary. Export your CV to keep a copy.":undefined}
+              notice={pdfError?<p role="status">Original layout unavailable. {pdfError}</p>:null}
+              assistant={structuredCv?<FloatingAssistant><CvConversation
+                cv={structuredCv} jobDescription={jobDescription} onCvChange={changeCv} key={version}
+              /></FloatingAssistant>:null}
+              suggestions={<>
                   {tailoringError && (
                     <p className="form-error" role="alert">
                       {tailoringError}
@@ -928,11 +1008,10 @@ function App({
 
                   {tailoringResult && (
                     <div className="ai-suggestions">
-                      <article className="ai-suggestion-card">
+                      <article className="ai-suggestion-card" data-category="AI">
+                        <div className="note-header"><span className="note-category">AI · Headline</span><HighlightCvButton label="suggested headline" section="header"/></div>
                         <div className="ai-suggestion-title">
                           <div>
-                            <span>Suggested headline</span>
-
                             <h3>{tailoringResult.headline}</h3>
                           </div>
 
@@ -964,11 +1043,10 @@ function App({
                         </div>
                       </article>
 
-                      <article className="ai-suggestion-card">
+                      <article className="ai-suggestion-card" data-category="AI">
+                        <div className="note-header"><span className="note-category">AI · Summary</span><HighlightCvButton label="suggested summary" section="profile"/></div>
                         <div className="ai-suggestion-title">
                           <div>
-                            <span>Suggested professional summary</span>
-
                             <p className="suggested-summary">
                               {tailoringResult.summary}
                             </p>
@@ -1014,57 +1092,64 @@ function App({
                       </button>
                     </div>
                   )}
-                  <Suggestions result={analysisResult} />
-                  {structuredCv && !pdf?.active && (
-                    <CvConversation
+                  {liveReview.error && <p className="suggestion-refresh-error" role="status">{liveReview.error}</p>}
+                  <Suggestions result={liveReview.result ?? analysisResult} />
+              </>}
+            >
+                {pdf?.active ? (
+                  <OriginalEditor
+                    tools={tools}
+                    controlsHost={originalToolsHost} externalZoom
+                    onSelectBlock={()=>window.dispatchEvent(new Event("joblyst:open-editing"))}
+                    pdf={pdf}
+                    onReady={setReadyPdf}
+                    exportHost={exportHost}
+                    onExport={markExported}
+                    job={jobDescription}
+                    onApply={(block, value) =>
+                      commit(editBlock(pdf, structuredCv, block, value))
+                    }
+                  />
+                ) : structuredCv ? (
+                  <div className="cv-conversation-workspace" key={version}>
+                    <CvPreview
+                      exportHost={exportHost}
+                      onExport={markExported}
+                      initialTemplate={design}
+                      initialLayout={layout}
+                      onLayout={setLayout}
+                      onOriginal={pdf?()=>switchDesign("original"):undefined}
                       cv={structuredCv}
-                      jobDescription={jobDescription}
                       onCvChange={changeCv}
-                      key={version}
+                      controlsHost={editorControlsHost}
+                      onRewriteBullet={async ({ bullet, cvContext }) => {
+                        const result = await rewriteBullet({
+                          bullet,
+                          cvContext,
+                          jobDescription,
+                        });
+
+                        return result.rewrittenBullet;
+                      }}
                     />
-                  )}
-                </aside>
-              </div>
-            </section>
-            {(structuredCv || pdf) && (
-              <ScoreReview
-                key={reviewKey}
-                original={analysisResult}
-                jobDescription={jobDescription}
-                disabled={pdf?.active && readyPdf !== pdf}
-                readPreview={() =>
-                  pdf?.active
-                    ? content(pdf)
-                    : Array.from(
-                        resultsRef.current?.querySelectorAll<HTMLElement>(
-                          ".cv-preview-content",
-                        ) ?? [],
-                      )
-                        .map((el) => el.innerText ?? el.textContent ?? "")
-                        .join("\n")
-                }
-                onScore={(score) => setLastScore({ key: reviewKey, score })}
-              />
-            )}
-            {canExport && (
-              <section
-                id="finish"
-                className="finish-panel"
-                aria-labelledby="finish-title"
-                tabIndex={-1}
-              >
-                <div>
-                  <h2 id="finish-title">Export CV</h2>
-                  <p>
-                    Your edits are temporary. Export your PDF before refreshing
-                    or leaving this page.
-                  </p>
-                </div>
-                <div className="finish-actions">
-                  <div ref={setExportHost} />
-                </div>
-              </section>
-            )}
+                  </div>
+                ) : (
+                  <section
+                    className="cv-preview-empty"
+                    role={parserMessageIsError ? "alert" : "status"}
+                  >
+                    <h2>Structured CV preview unavailable</h2>
+
+                    <p>
+                      {parserMessage ??
+                        "No editable CV preview is available for this analysis."}
+                    </p>
+                  </section>
+                )}
+
+            </EditorWorkspace>
+
+
           </section>
         )}
       </main>

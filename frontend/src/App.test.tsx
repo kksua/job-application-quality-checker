@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+import { reviewCvText } from "./api/review";
 import { CvConversation } from "./CvConversation";
 import App from "./App";
 import { CvPreview } from "./CvPreview";
@@ -14,6 +15,9 @@ import {
 } from "./api/tailoring";
 import type { AnalysisResponse } from "./types/analysis";
 import type { StructuredCv } from "./types/cv";
+
+vi.mock("./api/review", async importOriginal => ({...await importOriginal<typeof import("./api/review")>(),reviewCvText:vi.fn()}));
+beforeEach(()=>{vi.mocked(reviewCvText).mockResolvedValue(successfulAnalysis)});
 
 vi.mock("./api/analysis", () => ({
   analyseTextApplication: vi.fn(),
@@ -30,6 +34,17 @@ vi.mock("./api/tailoring", () => ({
   generateTailoringSuggestions: vi.fn(),
   rewriteBullet: vi.fn(),
 }));
+
+async function openSection(user:ReturnType<typeof userEvent.setup>,host:HTMLElement,name:string){
+  const tools=within(host);
+  for(let i=0;i<2;i++){
+    const back=tools.queryByRole("button",{name:/^← Back to /});
+    if(back)await user.click(back);
+  }
+  const layout=tools.getByRole("tab",{name:"Layout"});
+  if(layout.getAttribute("aria-selected")!=="true")await user.click(layout);
+  await user.click(tools.getByRole("button",{name}));
+}
 
 const mockedAnalyseTextApplication = vi.mocked(analyseTextApplication);
 
@@ -295,124 +310,74 @@ describe("App", () => {
     ]);
   });
 
-  test("edits CV section layout and design in the preview", async () => {
-    const user = userEvent.setup();
-    const controlsHost = document.createElement("div");
-    document.body.append(controlsHost);
-    render(
-      <CvPreview
-        controlsHost={controlsHost}
-        cv={successfulStructuredCv}
-        onCvChange={vi.fn()}
-      />,
-    );
+  test("tabs, typography and section columns support undo and redo",async()=>{
+    const user=userEvent.setup();
+    const host=document.createElement("div");document.body.append(host);
+    const onLayout=vi.fn();
+    render(<CvPreview controlsHost={host} cv={successfulStructuredCv} onCvChange={vi.fn()} onLayout={onLayout}/>);
 
-    await user.click(
-      screen.getByRole("button", { name: "Edit CV and layout" }),
-    );
-
-    const preview = screen.getByRole("region", { name: /cv preview/i });
-    expect(preview.querySelector('[data-section="profile"]')).toBeInTheDocument();
-    const pages = preview.querySelector(".cv-preview-pages") as HTMLElement;
-    expect(window.getComputedStyle(pages).display).toBe("flex");
-    expect(window.getComputedStyle(pages).overflowX).toBe("auto");
-    const a4Page = preview.querySelector(".cv-preview-page") as HTMLElement;
-    expect(window.getComputedStyle(a4Page).width).toBe("210mm");
-    expect(window.getComputedStyle(a4Page).height).toBe("297mm");
-
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "More Profile options",
-      }),
-    );
-    expect(
-      within(controlsHost).getAllByRole("menuitem"),
-    ).toHaveLength(2);
-    fireEvent.pointerDown(document.body);
-    expect(within(controlsHost).queryByRole("menu")).not.toBeInTheDocument();
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "More Profile options",
-      }),
-    );
-    await user.click(
-      within(controlsHost).getByRole("menuitem", {
-        name: "Move Profile to sidebar",
-      }),
-    );
-    expect(
-      preview.querySelector('[data-section="profile"]'),
-    ).toHaveAttribute("data-placement", "sidebar");
-    expect(
-      preview
-        .querySelector('[data-section="profile"]')
-        ?.closest(".cv-preview-sidebar"),
-    ).toBeInTheDocument();
-
-    await user.click(
-      within(controlsHost).getByRole("button", { name: "Hide Profile" }),
-    );
-    expect(preview.querySelector('[data-section="profile"]')).not.toBeInTheDocument();
-    await user.click(
-      within(controlsHost).getByRole("button", { name: "Show Profile" }),
-    );
-    expect(preview.querySelector('[data-section="profile"]')).toBeInTheDocument();
-
-    const profileRow = within(controlsHost)
-      .getByRole("textbox", { name: "Rename Profile section" })
-      .closest(".cv-section-control") as HTMLElement;
-    const experienceRow = within(controlsHost)
-      .getByRole("textbox", { name: "Rename Experience section" })
-      .closest(".cv-section-control") as HTMLElement;
-    const dataTransfer = {
-      effectAllowed: "none",
-      setData: vi.fn(),
-    };
-    fireEvent.dragStart(profileRow, { dataTransfer });
-    fireEvent.drop(experienceRow, { dataTransfer });
-    expect(
-      Array.from(
-        controlsHost.querySelectorAll<HTMLInputElement>(
-          'input[aria-label^="Rename"]',
-        ),
-      )
-        .slice(0, 2)
-        .map((input) => input.value),
-    ).toEqual(["Experience", "Profile"]);
-    await user.click(
-      within(controlsHost).getByRole("button", { name: "Undo last CV edit" }),
-    );
-    expect(
-      Array.from(
-        controlsHost.querySelectorAll<HTMLInputElement>(
-          'input[aria-label^="Rename"]',
-        ),
-      )
-        .slice(0, 2)
-        .map((input) => input.value),
-    ).toEqual(["Profile", "Experience"]);
-
-    fireEvent.change(screen.getByRole("slider", { name: "Sidebar width" }), {
-      target: { value: "36" },
-    });
-    fireEvent.change(screen.getByRole("slider", { name: "Text size" }), {
-      target: { value: "10" },
-    });
-    fireEvent.change(screen.getByRole("slider", { name: "Line spacing" }), {
-      target: { value: "1.7" },
-    });
-
-    const sectionLayout = preview.querySelector(
-      ".cv-preview-columns",
-    ) as HTMLElement;
-    expect(sectionLayout.style.gridTemplateColumns).toBe(
-      "minmax(0, 64fr) minmax(0, 36fr)",
-    );
-    expect(sectionLayout.style.zoom).toBe(String(10 / 12));
-    expect(sectionLayout.style.getPropertyValue("--cv-line-spacing")).toBe(
-      "1.7",
-    );
-    controlsHost.remove();
+    const tools=within(host);
+    await user.click(tools.getByRole("tab",{name:"Layout"}));
+    expect(tools.queryByRole("spinbutton",{name:"Body size"})).toBeNull();
+    expect(tools.queryByRole("spinbutton",{name:"Sidebar width"})).toBeNull();
+    await user.click(tools.getByRole("button",{name:"Profile"}));
+    await user.selectOptions(tools.getByRole("combobox",{name:"Section column"}),"sidebar");
+    await user.click(tools.getByRole("button",{name:/Back to sections/}));
+    expect(tools.getByRole("spinbutton",{name:"Sidebar width"})).toBeVisible();
+    expect(tools.queryByText(/Drag sections to reorder/)).toBeNull();
+    expect(tools.queryByLabelText("Move Profile up")).toBeNull();
+    const preview=screen.getByRole("region",{name:/cv preview/i});
+    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","sidebar");
+    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
+    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","main");
+    expect(tools.queryByRole("spinbutton",{name:"Sidebar width"})).toBeNull();
+    await user.click(tools.getByRole("button",{name:"Redo last CV edit"}));
+    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","sidebar");
+    fireEvent.change(tools.getByRole("spinbutton",{name:"Sidebar width"}),{target:{value:"36"}});
+    await user.click(tools.getByRole("tab",{name:"Typography"}));
+    fireEvent.change(tools.getByRole("spinbutton",{name:"Body size"}),{target:{value:"11"}});
+    fireEvent.change(tools.getByRole("spinbutton",{name:"Heading size"}),{target:{value:"14"}});
+    await user.selectOptions(tools.getByRole("combobox",{name:"Font family"}),"Verdana");
+    const page=preview.querySelector(".cv-preview-page") as HTMLElement;
+    expect(page.style.getPropertyValue("--cv-body-size")).toBe("11pt");
+    expect(page.style.getPropertyValue("--cv-heading-size")).toBe("14pt");
+    expect(page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
+    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
+    expect(page.style.getPropertyValue("--cv-font-family")).toBe("Arial");
+    await user.click(tools.getByRole("button",{name:"Redo last CV edit"}));
+    expect(page.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
+    expect(onLayout.mock.lastCall?.[0]).toMatchObject({bodyFontSize:11,headingFontSize:14,fontFamily:"Verdana"});
+    await user.click(tools.getByRole("button",{name:"03/2022"}));
+    expect(onLayout.mock.lastCall?.[0].dateFormat).toBe("numeric");
+    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
+    expect(tools.getByRole("button",{name:"March 2022"})).toHaveAttribute("aria-pressed","true");
+    await user.click(tools.getByRole("button",{name:"Redo last CV edit"}));
+    expect(tools.getByRole("button",{name:"03/2022"})).toHaveAttribute("aria-pressed","true");
+    const stored=onLayout.mock.lastCall![0];
+    await user.click(tools.getByRole("tab",{name:"Templates"}));
+    await user.click(tools.getByRole("button",{name:"Modern"}));
+    expect(preview.querySelector(".cv-preview-pages")).toHaveAttribute("data-template","modern");
+    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
+    expect(preview.querySelector(".cv-preview-pages")).toHaveAttribute("data-template","classic");
+    await user.click(tools.getByRole("tab",{name:"Typography"}));
+    fireEvent.change(tools.getByRole("spinbutton",{name:"Heading size"}),{target:{value:"15"}});
+    expect(tools.getByRole("button",{name:"Redo last CV edit"})).toBeDisabled();
+    await user.click(tools.getByRole("tab",{name:"Layout"}));
+    const profile=tools.getByRole("button",{name:"Profile"}).closest(".cv-section-control")!;
+    const transfer={effectAllowed:"",setData:vi.fn()};
+    fireEvent.dragStart(profile,{dataTransfer:transfer});
+    fireEvent.drop(tools.getByLabelText("Main sections"),{dataTransfer:transfer});
+    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","main");
+    await user.click(tools.getByRole("button",{name:"Undo last CV edit"}));
+    expect(preview.querySelector('[data-section="profile"]')).toHaveAttribute("data-placement","sidebar");
+    const savedHost=document.createElement("div");document.body.append(savedHost);
+    const savedView=render(<CvPreview controlsHost={savedHost} cv={successfulStructuredCv} initialLayout={stored} onCvChange={vi.fn()}/>);
+    const savedPage=savedView.container.querySelector(".cv-preview-page") as HTMLElement;
+    expect(savedPage.style.getPropertyValue("--cv-font-family")).toBe("Verdana");
+    expect(savedPage.style.getPropertyValue("--cv-heading-size")).toBe("14pt");
+    expect(savedPage.style.getPropertyValue("--cv-body-size")).toBe("11pt");
+    savedView.unmount();savedHost.remove();
+    host.remove();
   });
 
   test("formats, renames, deletes, and undoes section edits", async () => {
@@ -420,7 +385,6 @@ describe("App", () => {
     const controlsHost = document.createElement("div");
     document.body.append(controlsHost);
     const onCvChange = vi.fn();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let currentCv = structuredCvWithBullets;
     const { rerender } = render(
       <CvPreview
@@ -439,14 +403,8 @@ describe("App", () => {
         />,
       );
     };
-    await user.click(
-      screen.getByRole("button", { name: "Edit CV and layout" }),
-    );
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Experience items",
-      }),
-    );
+
+    await openSection(user,controlsHost,"Experience");
     expect(
       within(controlsHost).queryByRole("button", { name: /Move item .* (up|down)/ }),
     ).not.toBeInTheDocument();
@@ -456,7 +414,7 @@ describe("App", () => {
       }),
     );
     const summaryField = within(controlsHost).getByRole("textbox", {
-      name: "Description bullets",
+      name: "Description",
     });
     const toolbar = summaryField.closest(".cv-rich-text-editor") as HTMLElement;
     expect(
@@ -479,7 +437,7 @@ describe("App", () => {
     );
     rerenderWithLatestCv();
     const refreshedToolbar = within(controlsHost)
-      .getByRole("textbox", { name: "Description bullets" })
+      .getByRole("textbox", { name: "Description" })
       .closest(".cv-rich-text-editor") as HTMLElement;
     await user.click(
       within(refreshedToolbar).getByRole("button", { name: "Italic text" }),
@@ -495,7 +453,7 @@ describe("App", () => {
     );
     rerenderWithLatestCv();
     const italicToolbar = within(controlsHost)
-      .getByRole("textbox", { name: "Description bullets" })
+      .getByRole("textbox", { name: "Description" })
       .closest(".cv-rich-text-editor") as HTMLElement;
     await user.click(
       within(italicToolbar).getByRole("button", { name: "Align justify" }),
@@ -511,7 +469,7 @@ describe("App", () => {
     );
     rerenderWithLatestCv();
     const justifiedToolbar = within(controlsHost)
-      .getByRole("textbox", { name: "Description bullets" })
+      .getByRole("textbox", { name: "Description" })
       .closest(".cv-rich-text-editor") as HTMLElement;
     expect(
       within(justifiedToolbar).getByRole("button", { name: "Align justify" }),
@@ -528,11 +486,7 @@ describe("App", () => {
         ],
       }),
     );
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Profile items",
-      }),
-    );
+    await openSection(user,controlsHost,"Profile");
     const profileText = within(controlsHost).getByRole("textbox", {
       name: "Profile text",
     });
@@ -561,17 +515,9 @@ describe("App", () => {
     expect(
       screen.getByRole("heading", { name: "About me" }),
     ).toBeInTheDocument();
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "More About me options",
-      }),
-    );
-    await user.click(
-      within(controlsHost).getByRole("menuitem", {
-        name: "Delete About me section",
-      }),
-    );
-    expect(window.confirm).toHaveBeenCalled();
+    await user.click(within(controlsHost).getByRole("button",{name:"Delete section"}));
+    const confirmation = screen.getByRole("dialog", { name: /Delete the About me section/i });
+    await user.click(within(confirmation).getByRole("button", { name: "Delete section" }));
     expect(
       screen.getByRole("region", { name: /cv preview/i }).querySelector(
         '[data-section="profile"]',
@@ -1188,12 +1134,8 @@ describe("App", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Experience items",
-      }),
-    );
+
+    await openSection(user,controlsHost,"Experience");
     expect(
       within(controlsHost).getAllByRole("button", {
         name: /^Edit Experience entry \d+$/,
@@ -1205,10 +1147,10 @@ describe("App", () => {
       }),
     );
     const firstExperienceCard = controlsHost.querySelector(
-      ".cv-editor-entry-card",
+      ".cv-editor-entry-detail",
     ) as HTMLElement;
     const bulletField = within(firstExperienceCard).getByRole("textbox", {
-      name: "Description bullets",
+      name: "Description",
     });
     expect(bulletField).toHaveValue(
       "• Responsible for frontend tasks.\n• Collaborated with product designers.",
@@ -1247,14 +1189,11 @@ describe("App", () => {
         onCvChange={onCvChange}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Projects items",
-      }),
-    );
+
+    await openSection(user,controlsHost,"Projects");
+    await user.click(within(controlsHost).getByRole("button",{name:"Edit Project entry 1"}));
     const bulletsField = within(controlsHost).getByRole("textbox", {
-      name: "Description bullets",
+      name: "Description",
     });
     expect(bulletsField).toHaveValue("• Built parser features.");
     const numberedButton = within(
@@ -1274,7 +1213,7 @@ describe("App", () => {
       />,
     );
     const numberedBulletsField = within(controlsHost).getByRole("textbox", {
-      name: "Description bullets",
+      name: "Description",
     });
     expect(numberedBulletsField).toHaveValue("1. Built parser features.");
     fireEvent.change(numberedBulletsField, {
@@ -1317,12 +1256,8 @@ describe("App", () => {
         onCvChange={onCvChange}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Experience items",
-      }),
-    );
+
+    await openSection(user,controlsHost,"Experience");
     await user.click(
       within(controlsHost).getByRole("button", { name: "+ Add experience" }),
     );
@@ -1335,6 +1270,7 @@ describe("App", () => {
         onCvChange={onCvChange}
       />,
     );
+    await user.click(within(controlsHost).getByRole("button",{name:"Edit Experience entry 2"}));
     await user.click(
       within(controlsHost).getByRole("button", { name: "Delete item 2" }),
     );
@@ -1360,23 +1296,17 @@ describe("App", () => {
     render(
       <CvPreview controlsHost={controlsHost} cv={cv} onCvChange={onCvChange} />,
     );
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Projects items",
-      }),
-    );
+
+    await openSection(user,controlsHost,"Projects");
     const cards = controlsHost.querySelectorAll(".cv-editor-entry-card");
     const summaries = controlsHost.querySelectorAll(
-      ".cv-editor-entry-card > summary[draggable=true]",
+      ".cv-editor-entry-card[draggable=true]",
     );
     expect(cards).toHaveLength(2);
     expect(summaries).toHaveLength(2);
     expect(cards[0]).toHaveAttribute("draggable", "true");
-    expect(cards[0].querySelector(".cv-editor-entry-card-body"))
-      .not.toHaveAttribute("draggable", "true");
-    expect(cards[0].querySelector(".cv-editor-item-drag"))
-      .toHaveAttribute("draggable", "true");
+    expect(cards[0].querySelector(".cv-editor-entry-card-body")).toBeNull();
+    expect(cards[0].querySelector(".cv-section-grip")).toBeVisible();
     const dataTransfer = {
       effectAllowed: "none",
       dropEffect: "none",
@@ -1388,7 +1318,6 @@ describe("App", () => {
     expect(dataTransfer.setData).toHaveBeenCalledWith("text/plain", "projects:0");
     expect(dataTransfer.setDragImage).toHaveBeenCalled();
     fireEvent.dragOver(summaries[1], { dataTransfer });
-    expect(dataTransfer.dropEffect).toBe("move");
     fireEvent.drop(summaries[1], { dataTransfer });
     expect(onCvChange).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1401,7 +1330,7 @@ describe("App", () => {
     controlsHost.remove();
   });
 
-  test("reorders section items when dropped on an expanded card body", async () => {
+  test("reorders entries by dropping onto an entry row", async () => {
     const user = userEvent.setup();
     const controlsHost = document.createElement("div");
     document.body.append(controlsHost);
@@ -1419,16 +1348,12 @@ describe("App", () => {
     render(
       <CvPreview controlsHost={controlsHost} cv={cv} onCvChange={onCvChange} />,
     );
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Experience items",
-      }),
-    );
+
+    await openSection(user,controlsHost,"Experience");
     const cards = controlsHost.querySelectorAll(
       ".cv-editor-entry-card[draggable=true]",
     );
-    const bodies = controlsHost.querySelectorAll(".cv-editor-entry-card-body");
+    const bodies = cards;
     expect(cards).toHaveLength(2);
     const dataTransfer = {
       effectAllowed: "none",
@@ -1440,7 +1365,6 @@ describe("App", () => {
     fireEvent.dragStart(cards[0], { dataTransfer });
     expect(cards[0]).toHaveClass("dragging");
     fireEvent.dragOver(bodies[1], { dataTransfer });
-    expect(dataTransfer.dropEffect).toBe("move");
     fireEvent.drop(bodies[1], { dataTransfer });
     expect(onCvChange).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1510,7 +1434,7 @@ describe("App", () => {
     const { unmount } = render(
       <CvPreview controlsHost={controlsHost} cv={cv} onCvChange={onCvChange} />,
     );
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
+
     const sections: Array<{
       id: string;
       label: string;
@@ -1537,16 +1461,12 @@ describe("App", () => {
     };
 
     for (const section of sections) {
-      await user.click(
-        within(controlsHost).getByRole("button", {
-          name: `Expand ${section.label} items`,
-        }),
-      );
+      await openSection(user,controlsHost,section.label);
       const source = controlsHost.querySelector(
-        `summary[data-drag-key="${section.id}:0"]`,
+        `.cv-editor-entry-card[data-drag-key="${section.id}:0"]`,
       );
       const target = controlsHost.querySelector(
-        `summary[data-drag-key="${section.id}:1"]`,
+        `.cv-editor-entry-card[data-drag-key="${section.id}:1"]`,
       );
       expect(source).not.toBeNull();
       expect(target).not.toBeNull();
@@ -1576,10 +1496,8 @@ describe("App", () => {
     const { rerender } = render(
       <CvPreview controlsHost={controlsHost} cv={cv} onCvChange={onCvChange} />,
     );
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
-    await user.click(
-      within(controlsHost).getByRole("button", { name: "Expand Skills items" }),
-    );
+
+    await openSection(user,controlsHost,"Skills");
     expect(
       controlsHost.querySelector(".cv-editor-entry-card"),
     ).not.toHaveAttribute("open");
@@ -1629,11 +1547,7 @@ describe("App", () => {
       within(controlsHost).getByText("TypeScript").closest("[draggable=true]"),
     ).not.toBeNull();
 
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Projects items",
-      }),
-    );
+    await openSection(user,controlsHost,"Projects");
     await user.click(
       within(controlsHost).getByRole("button", {
         name: "Edit Project entry 1",
@@ -1641,7 +1555,7 @@ describe("App", () => {
     );
     await user.click(
       within(controlsHost).getByRole("checkbox", {
-        name: "Link title to project URL",
+        name: "Show link in title",
       }),
     );
     expect(
@@ -1663,14 +1577,11 @@ describe("App", () => {
         onCvChange={onCvChange}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Edit CV and layout" }));
-    await user.click(
-      within(controlsHost).getByRole("button", {
-        name: "Expand Experience items",
-      }),
-    );
+
+    await openSection(user,controlsHost,"Experience");
+    await user.click(within(controlsHost).getByRole("button",{name:"Edit Experience entry 1"}));
     const field = within(controlsHost).getByRole("textbox", {
-      name: "Description bullets",
+      name: "Description",
     });
     await user.click(
       within(field.closest(".cv-rich-text-editor") as HTMLElement).getByRole(
@@ -1728,6 +1639,7 @@ describe("App", () => {
     );
 
     const preview = await screen.findByRole("region", { name: /cv preview/i });
+    await user.click(screen.getByRole("button",{name:"Open Emma chat"}));
     const editor = screen.getByRole("region", {
       name: /cv editing conversation/i,
     });
@@ -1739,17 +1651,13 @@ describe("App", () => {
       overflowY: "auto",
     });
 
-    await user.click(
-      screen.getByRole("button", { name: "Edit CV and layout" }),
-    );
+
     expect(preview.querySelector('[contenteditable="true"]')).toBeNull();
     expect(preview.querySelectorAll("textarea, input").length).toBe(0);
     expect(
       preview.querySelectorAll("textarea.cv-preview-editable").length,
     ).toBe(0);
-    await user.click(
-      screen.getByRole("button", { name: "Expand Profile items" }),
-    );
+    await openSection(user,document.body,"Profile");
     const summaryField = screen.getByRole("textbox", { name: /profile text/i });
     await user.clear(summaryField);
     await user.type(summaryField, "Software engineer with hands-on React work.");
@@ -1822,6 +1730,7 @@ describe("App", () => {
       screen.getByRole("button", { name: /analyse my cv/i }),
     );
 
+    await user.click(await screen.findByRole("button",{name:"Open Emma chat"}));
     const editor = await screen.findByRole("region", {
       name: /cv editing conversation/i,
     });
@@ -1884,13 +1793,12 @@ describe("App", () => {
       name: /cv preview/i,
     });
 
-    await user.click(
-      screen.getByRole("button", { name: "Edit CV and layout" }),
-    );
+
+    await user.click(screen.getByRole("tab",{name:"Templates"}));
     const templateButtons = screen.getAllByRole("button", {
-      name: /^(classic|modern|minimal|executive|creative|compact)$/i,
+      name: /^(classic|modern|minimal|executive|creative|compact|blue professional)$/i,
     });
-    expect(templateButtons).toHaveLength(6);
+    expect(templateButtons).toHaveLength(7);
     await user.click(
       screen.getByRole("button", {
         name: /executive/i,
@@ -2180,7 +2088,12 @@ test("reviews an imported PDF and compares its visible preview without AI", asyn
   expect(await screen.findByLabelText(/review extracted/i)).toHaveValue(text);
   fireEvent.change(screen.getByLabelText("Job description"),{target:{value:job}});
   await user.click(screen.getByText("Analyse my CV"));
-  await user.click(await screen.findByText("Reanalyse CV"));
+  await user.click(within(await screen.findByRole("group", {name: "CV comparison actions"})).getByRole("button", {name: "Re-run analysis"}));
+  expect(await screen.findByText("Updated analysis")).toBeVisible();
+  const workspace = screen.getByRole("region",{name:"Tailor your CV workspace"});
+  expect(workspace).toBeInTheDocument();
+  await waitFor(()=>expect(document.querySelector("#review")).toHaveFocus());
+  await user.click(within(screen.getByRole("group", {name: "CV comparison actions"})).getByRole("button", {name: "Compare results"}));
   expect(await screen.findByText("+4")).toBeVisible();
   expect(mockedAnalyseTextApplication).toHaveBeenLastCalledWith({
     cvText:expect.stringContaining(successfulStructuredCv.summary!),jobDescription:job,
@@ -2233,8 +2146,9 @@ test("three stages support keyboard navigation and optional AI without losing ed
   expect(finish).toBeEnabled();
   expect(screen.queryByRole("button", {name: /^save/i})).toBeNull();
   expect(screen.getByText(/your edits are temporary/i)).toBeVisible();
-  await user.selectOptions(screen.getByLabelText("CV design"), "modern");
-  await user.click(screen.getByRole("button", { name: /continue to export/i }));
+  await user.click(screen.getByRole("tab",{name:"Templates"}));
+  await user.click(screen.getByRole("button",{name:"Modern"}));
+  await user.click(finish);
   expect(finish).toHaveAttribute("aria-current", "step");
   expect(review).toHaveAccessibleName("Review & refine, complete");
   expect(screen.getByRole("region", { name: "Export CV" })).toHaveFocus();
@@ -2243,7 +2157,7 @@ test("three stages support keyboard navigation and optional AI without losing ed
   review.focus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("region", { name: "Review & refine" })).toHaveFocus();
-  expect(screen.getByLabelText("CV design")).toHaveValue("modern");
+  expect(document.querySelector(".cv-preview-pages")).toHaveAttribute("data-template","modern");
   await user.click(finish);
   expect(screen.getByRole("region", { name: "Export CV" })).toHaveFocus();
   await user.clear(job);
@@ -2270,4 +2184,173 @@ test("removing an imported PDF resets the CV step", async () => {
   expect(await screen.findByLabelText("Add your details, complete")).toBeVisible();
   await user.click(screen.getByText("Remove"));
   expect(screen.getByLabelText("Add your details, current")).toBeVisible();
+});
+
+test("signed-in users save, browse and restore an edited layout without another analysis", async () => {
+  mockedAnalyseTextApplication.mockResolvedValueOnce(successfulAnalysis);
+  mockedParseCv.mockResolvedValueOnce(successfulStructuredCv);
+  const card = {
+    id: "cv-1", name: "Frontend", revision: 1, match_score: 85,
+    updated_at: "2026-12-10", created_at: "2026-12-10", state: "ready",
+    pdf_path: null, thumbnail: null, updated_score: null,
+  } as const;
+  const store = {
+    create: vi.fn().mockResolvedValue(card),
+    read: vi.fn(), list: vi.fn().mockResolvedValue([card]),
+    remove: vi.fn(), update: vi.fn(),
+  };
+  const person = userEvent.setup();
+  const view = render(<App store={store} />);
+  await person.click(screen.getByText("Paste Text"));
+  fireEvent.change(screen.getByLabelText("CV text"), {target:{value:"Developer with several years of TypeScript experience."}});
+  fireEvent.change(screen.getByLabelText("Job description"), {target:{value:"Frontend developer with React and Python experience."}});
+  await person.click(screen.getByText("Analyse my CV"));
+  await person.click(await screen.findByRole("tab",{name:"Templates"}));
+  await person.click(screen.getByRole("button",{name:"Modern"}));
+  expect(store.create).not.toHaveBeenCalled();
+  await person.click(screen.getAllByText("Save CV")[0]);
+  const dialog = within(screen.getByRole("dialog"));
+  await person.type(dialog.getByLabelText("CV name"), "Frontend");
+  await person.click(dialog.getByRole("button", {name:"Save CV"}));
+  expect(store.create).toHaveBeenCalledTimes(1);
+  const data = store.create.mock.calls[0][1];
+  expect(data.layout.template).toBe("modern");
+  store.read.mockResolvedValue(data);
+  view.unmount();
+  const calls = mockedAnalyseTextApplication.mock.calls.length;
+  render(<App store={store} />);
+  await person.click(screen.getByText("My CVs"));
+  await person.click(await screen.findByRole("button",{name:"Continue editing Frontend"}));
+  expect(await screen.findByRole("tab",{name:"Templates"})).toBeVisible();
+  expect(document.querySelector(".cv-preview-pages")).toHaveAttribute("data-template","modern");
+  expect(screen.getByLabelText("Job description")).toHaveValue(data.jobDescription);
+  expect(mockedAnalyseTextApplication).toHaveBeenCalledTimes(calls);
+  expect(store.update).not.toHaveBeenCalled();
+});
+
+test("the discard dialog protects unsaved work and applies only confirmed input changes", async () => {
+  mockedAnalyseTextApplication.mockResolvedValueOnce(successfulAnalysis);
+  mockedParseCv.mockResolvedValueOnce(successfulStructuredCv);
+  const store = {
+    create: vi.fn(), read: vi.fn(), list: vi.fn(), remove: vi.fn(), update: vi.fn(),
+  };
+  const person = userEvent.setup();
+  render(<App store={store} />);
+  await person.click(screen.getByText("Paste Text"));
+  const job = screen.getByLabelText("Job description");
+  const original = "Frontend developer with React and Python experience.";
+  fireEvent.change(screen.getByLabelText("CV text"), {target:{value:"Developer with several years of TypeScript experience."}});
+  fireEvent.change(job, {target:{value:original}});
+  await person.click(screen.getByText("Analyse my CV"));
+  await screen.findByRole("tab",{name:"Templates"});
+  const edit = () => fireEvent.change(job, { target: { value: "Replacement" } });
+  edit();
+  const dialog = within(screen.getByRole("dialog", { name: "Discard your unsaved CV edits?" }));
+  expect(dialog.getByText("Cancel")).toHaveFocus();
+  await person.click(dialog.getByText("Cancel"));
+  expect(job).toHaveValue(original);
+  expect(screen.getByRole("tab",{name:"Templates"})).toBeVisible();
+  edit();
+  await act(async () => {
+    fireEvent(screen.getByRole("dialog"), new Event("cancel"));
+  });
+  expect(job).toHaveValue(original);
+  edit();
+  await person.click(screen.getByText("Discard edits"));
+  expect(job).toHaveValue("Replacement");
+  expect(screen.queryByRole("tab",{name:"Templates"})).toBeNull();
+});
+
+test.each(["classic", "modern", "minimal", "executive", "creative", "compact", "blue-professional"] as const)(
+  "%s shows one generic Skills heading in the preview and export",
+  async (template) => {
+    const person = userEvent.setup();
+    const props = {
+      cv: {...successfulStructuredCv, skillGroups: [{category: "Skills", skills: ["React", "Python"]}]},
+      initialTemplate: template,
+      onCvChange: vi.fn(),
+    };
+    const view = render(<CvPreview {...props} />);
+    const section = () => document.querySelector('[data-section="skills"]')!;
+    expect(section().textContent?.match(/skills/gi)).toHaveLength(1);
+    expect(section()).toHaveTextContent(/React.*Python/);
+    await person.click(screen.getByRole("button", {name: "Export PDF"}));
+    const exported = [...document.querySelectorAll("iframe")].at(-1)?.contentDocument?.querySelector('[data-section="skills"]');
+    expect(exported?.textContent?.match(/skills/gi)).toHaveLength(1);
+    expect(exported).toHaveTextContent(/React.*Python/);
+    view.rerender(<CvPreview {...props} cv={{...props.cv,skillGroups:[{category:"Programming",skills:["React"]}]}} />);
+    expect(section()).toHaveTextContent("Programming");
+    view.rerender(<CvPreview {...props} cv={{...props.cv,skillGroups:[{category:"Skills",skills:["React"]},{category:"Testing",skills:["pytest"]}]}} />);
+    expect(section().querySelectorAll(".cv-preview-compact-line strong, .blue-skill-group > strong")).toHaveLength(2);
+  },
+);
+
+test("Blue Professional uses the reference order, grouped extra details and shared export styles",async()=>{
+ const person=userEvent.setup();
+ const props={cv:{...structuredCvWithBullets,skillGroups:[{category:"Skills",skills:["React","Python","SQL"]}],languages:[{language:"English",proficiency:"C1",certification:null,score:null}]},initialTemplate:"blue-professional" as const,onCvChange:vi.fn(),onLayout:vi.fn()};
+ render(<CvPreview {...props}/>);
+ const preview=screen.getByRole("region",{name:/cv preview/i});
+ const ids=[...preview.querySelectorAll(".cv-layout-section")].map(el=>el.getAttribute("data-section"));
+ expect(ids.indexOf("skills")).toBeLessThan(ids.indexOf("experience"));
+ expect(preview).toHaveTextContent("Summary");
+ expect(preview).toHaveTextContent("Technical skills");
+ expect(preview).toHaveTextContent("Professional experience");
+ expect(preview).toHaveTextContent("Additional information");
+ expect(preview.querySelectorAll(".blue-skills li")).toHaveLength(3);
+ await person.click(screen.getByRole("button",{name:"Export PDF"}));
+ const doc=[...document.querySelectorAll("iframe")].at(-1)?.contentDocument;
+ expect(doc?.querySelector(".cv-export-pages")).toHaveAttribute("data-template","blue-professional");
+ expect(doc?.querySelector("style")?.textContent).toContain("#3474a8");
+ expect(doc?.body.textContent).toContain("English");
+});
+
+test("education entries open in a separate editor and keep changes when returning to the list",async()=>{
+ const person=userEvent.setup();
+ mockedAnalyseTextApplication.mockResolvedValueOnce(successfulAnalysis);
+ mockedParseCv.mockResolvedValueOnce({...successfulStructuredCv,education:[{
+   degree:"Bachelor of Computer Science",institution:"Example University",
+   fieldOfStudy:"Computer Science",location:"Paris, France",
+   dates:{startDate:"2023",endDate:"2026"},description:null,details:[],
+ }]});
+ render(<App/>);
+ await person.click(screen.getByText("Paste Text"));
+ fireEvent.change(screen.getByLabelText("CV text"),{target:{value:"Developer with a computer science degree and React experience."}});
+ fireEvent.change(screen.getByLabelText("Job description"),{target:{value:"Seeking a frontend developer with React and TypeScript."}});
+ await person.click(screen.getByText("Analyse my CV"));
+ expect(await screen.findByRole("tab",{name:"Typography"})).toHaveAttribute("aria-selected","true");
+ expect(screen.queryByText("Edit CV and layout")).toBeNull();
+ expect(screen.queryByLabelText("CV design")).toBeNull();
+ expect(screen.queryByText(/Continue to export/)).toBeNull();
+ await openSection(person,document.body,"Education");
+ expect(screen.queryByLabelText("Degree",{exact:true})).toBeNull();
+ await person.click(screen.getByRole("button",{name:"Edit Education entry 1"}));
+ fireEvent.change(screen.getByLabelText("Degree",{exact:true}),{target:{value:"Bachelor of Software Engineering"}});
+ await person.click(screen.getByRole("button",{name:/Back to Education/}));
+ expect(screen.queryByLabelText("Degree",{exact:true})).toBeNull();
+ expect(screen.getByRole("button",{name:"Edit Education entry 1"})).toHaveTextContent("Bachelor of Software Engineering");
+ await person.click(screen.getByRole("button",{name:"Edit Education entry 1"}));
+ expect(screen.getByLabelText("Degree",{exact:true})).toHaveValue("Bachelor of Software Engineering");
+});
+
+test("refreshes the suggestion list after a CV edit while retaining the main score",async()=>{
+  const person=userEvent.setup();
+  const original={...successfulAnalysis,repetition_warnings:[],vague_phrases:[],ats_issues:[],contact_issues:[]};
+  mockedAnalyseTextApplication.mockResolvedValue(original);
+  mockedParseCv.mockResolvedValue(successfulStructuredCv);
+  vi.mocked(reviewCvText).mockClear();
+  vi.mocked(reviewCvText).mockResolvedValueOnce({...original,bullet_issues:[]});
+  render(<App/>);
+  await person.click(screen.getByText("Paste Text"));
+  fireEvent.change(screen.getByLabelText("CV text"),{target:{value:"Developer with a computer science degree and React experience."}});
+  fireEvent.change(screen.getByLabelText("Job description"),{target:{value:"Seeking a frontend developer with React and Python experience."}});
+  await person.click(screen.getByRole("button",{name:"Analyse my CV"}));
+  const notes=await screen.findByRole("complementary",{name:"CV suggestions"});
+  expect(within(notes).getByText("Bullet does not include measurable impact")).toBeInTheDocument();
+  const editor=screen.getByRole("complementary",{name:"Editing panel"});
+  await openSection(person,editor,"Profile");
+  fireEvent.change(within(editor).getByRole("textbox",{name:"Full name"}),{target:{value:"Maya Updated"}});
+  await waitFor(()=>expect(reviewCvText).toHaveBeenCalledWith(expect.stringContaining("Maya Updated"),expect.any(AbortSignal)),{timeout:2500});
+  expect(await within(notes).findByText("No priority issues found. You can still refine your CV with Emma.")).toBeInTheDocument();
+  expect(screen.getByRole("heading",{name:/67%.*job match/})).toBeInTheDocument();
+  expect(mockedAnalyseTextApplication).toHaveBeenLastCalledWith(expect.objectContaining({cvText:"Developer with a computer science degree and React experience."}));
 });

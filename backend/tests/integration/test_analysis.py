@@ -77,7 +77,8 @@ def test_analysis_endpoint_detects_text_quality_problems() -> None:
     assert "hard-working" in result["vague_phrases"]
     assert "team player" in result["vague_phrases"]
     assert "various tasks" in result["vague_phrases"]
-    assert result["repeated_words"]["python"] == 3
+    assert result["repeated_words"] == {}
+    assert result["repetition_warnings"] == []
 
 
 def test_analysis_endpoint_returns_bullet_issues() -> None:
@@ -130,7 +131,7 @@ def test_analysis_endpoint_returns_ats_readiness_results() -> None:
     assert result["ats_readiness_score"] == 100
     assert result["ats_issues"] == []
     assert "Email address detected" in result["ats_passed_checks"]
-    assert "Phone number detected" in result["ats_passed_checks"]
+    assert result["contact_issues"] == []
     assert "Experience section detected" in result["ats_passed_checks"]
     assert "Education section detected" in result["ats_passed_checks"]
     assert "Skills section detected" in result["ats_passed_checks"]
@@ -165,3 +166,83 @@ def test_analysis_combines_skill_and_role_alignment_scores() -> None:
     assert data["score_breakdown"]["role_alignment"]["weight"] == 15
 
     assert data["match_score"] == 62
+
+
+def test_repetition_rules_do_not_change_job_match_score() -> None:
+    payload = {
+        "cv_text": "EXPERIENCE\nDeveloper | Example\n- Developed React interfaces.\n"
+        "- Developed Python APIs.\n- Developed regression tests.",
+        "job_description": "Seeking a developer with React and Python experience.",
+    }
+    enabled = client.post("/api/analysis", json=payload).json()
+    disabled = client.post(
+        "/api/analysis", json={**payload, "repetition_rules": {"enabled": False}}
+    ).json()
+    assert enabled["repetition_warnings"][0]["kind"] == "action_verb"
+    assert disabled["repetition_warnings"] == []
+    assert enabled["match_score"] == disabled["match_score"]
+    assert enabled["score_breakdown"] == disabled["score_breakdown"]
+    assert enabled["ats_readiness_score"] == disabled["ats_readiness_score"]
+    assert (
+        client.post(
+            "/api/analysis", json={**payload, "repetition_rules": {"phrase_minimum": 0}}
+        ).status_code
+        == 422
+    )
+
+
+def test_scope_evidence_and_optional_phone_do_not_penalise_match_or_ats() -> None:
+    cv = (
+        "Maya Perera\nmaya@example.com\nSUMMARY\nPython developer.\n"
+        "EXPERIENCE\nDeveloper | Example\n"
+        "- Developed Python APIs for 150 customers.\n"
+        "EDUCATION\nSoftware Engineering Degree\nSKILLS\nPython"
+    )
+    job = "Develop Python APIs for a reporting application."
+    without_phone = client.post(
+        "/api/analysis", json={"cv_text": cv, "job_description": job}
+    ).json()
+    with_phone = client.post(
+        "/api/analysis",
+        json={"cv_text": cv + "\n+33 6 12 34 56 78", "job_description": job},
+    ).json()
+    assert without_phone["bullet_evidence"][0]["quantification"] == "scope"
+    assert (
+        without_phone["ats_readiness_score"] == with_phone["ats_readiness_score"] == 100
+    )
+    assert without_phone["match_score"] == with_phone["match_score"]
+    assert without_phone["contact_issues"][0]["severity"] == "low"
+    assert with_phone["contact_issues"] == []
+    assert not any(
+        "phone" in issue["message"].lower() for issue in without_phone["ats_issues"]
+    )
+    assert not any(
+        "scope detail" in issue
+        for item in without_phone["bullet_issues"]
+        for issue in item["issues"]
+    )
+
+
+def test_reported_defects_with_timeframe_are_a_quantified_outcome() -> None:
+    bullet = (
+        "Responsible for frontend maintenance, resolving 18 reported defects "
+        "over six months."
+    )
+    response = client.post(
+        "/api/analysis",
+        json={
+            "cv_text": "EXPERIENCE\nFrontend Developer | Example Studio\n- " + bullet,
+            "job_description": "Frontend development and application maintenance.",
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["bullet_evidence"][0]["quantification"] == "outcome"
+    assert result["bullet_evidence"][0]["evidence"] == [
+        {"text": "18 reported defects", "kind": "outcome"},
+    ]
+    assert not any(
+        "scope detail" in issue or "measurable impact" in issue
+        for item in result["bullet_issues"]
+        for issue in item["issues"]
+    )

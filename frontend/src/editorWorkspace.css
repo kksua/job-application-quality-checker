@@ -1,0 +1,232 @@
+/* App chrome only. These rules never enter the PDF export frame. */
+#tailor.editor-workspace {
+  --workspace-header-height:var(--bar,64px);
+  --workspace-left:300px;--workspace-right:235px;
+  display:flex;flex-direction:column;position:relative;
+  height:calc(100dvh - var(--workspace-header-height) - 16px);
+  min-height:0;margin:28px 0 0;padding:0;overflow:hidden;
+  border:1px solid var(--rule);background:var(--paper);
+  box-shadow:3px 4px 0 #cbd6e5;scroll-margin-top:8px;
+}
+#tailor.editor-workspace [hidden] {display:none!important}
+#tailor.editor-workspace button {font-size:12px;min-width:0;box-shadow:none;border-radius:2px;}
+#tailor.editor-workspace button:focus-visible,#tailor.editor-workspace summary:focus-visible,#tailor.editor-workspace [tabindex="0"]:focus-visible {outline:2px solid var(--primary);outline-offset:2px;}
+#tailor .workspace-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;min-height:62px;padding:10px 16px;border-bottom:1px solid var(--rule);background:var(--paper);z-index:7;}
+#tailor .workspace-heading h2 {margin:0;font:700 19px/1.3 var(--display);}
+#tailor .workspace-heading p {max-width:330px;margin:3px 0 0;font:400 12px/1.4 var(--display);color:var(--muted);}
+#tailor .workspace-save-controls,#tailor .workspace-save-controls>div,#tailor .save-strip {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:0;border:0;background:transparent;}
+#tailor .workspace-save-controls {max-width:65%;}
+#tailor .save-strip [role="status"] {font:11px/1.4 var(--mono);max-width:180px;overflow-wrap:anywhere;}
+#tailor .workspace-save-controls button {padding:8px 11px;min-height:34px;margin:0;white-space:nowrap;}
+#tailor .workspace-save-controls .cv-preview-actions {width:auto;gap:0;}
+#tailor .workspace-save-controls .cv-preview-actions button {color:white;background:var(--primary);}
+#tailor .workspace-save-controls small {max-width:220px;font-size:10px;}
+#tailor .workspace-body {display:grid;grid-template-columns:var(--workspace-left) minmax(0,1fr) var(--workspace-right);grid-template-rows:38px minmax(0,1fr);flex:1;min-height:0;position:relative;overflow:hidden;transition:grid-template-columns 180ms ease;}
+#tailor.editor-workspace[data-left-open="false"] {--workspace-left:0px;}
+#tailor.editor-workspace[data-right-open="false"] {--workspace-right:0px;}
+#tailor .workspace-panel-switches {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 10px;border-bottom:1px solid var(--border);background:#f5f7fa;z-index:6;}
+#tailor .workspace-panel-switches button {display:flex;align-items:center;gap:7px;margin:0;padding:5px 8px;min-height:28px;color:var(--muted);background:transparent;border:1px solid transparent;font:600 11px var(--mono);}
+#tailor .workspace-panel-switches button[aria-expanded="true"] {background:var(--soft);border-color:var(--border);color:var(--primary);}
+#tailor .workspace-editor {grid-column:1;grid-row:2;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:0;border:0;border-right:1px solid var(--border);border-radius:0;background:var(--paper);}
+#tailor[data-left-open="false"] .workspace-editor,#tailor[data-right-open="false"] .workspace-suggestions {visibility:hidden;pointer-events:none;}
+#tailor .workspace-drawer-heading {display:none;}
+#tailor .workspace-editor>.cv-editor-controls-slot {flex:1;min-height:0;display:flex;overflow:hidden;}
+#tailor .cv-layout-controls {display:flex;flex-direction:column;gap:0;flex:1;min-height:0;width:100%;margin:0;padding:0;overflow:hidden;max-height:none;}
+#tailor .cv-editor-toolbar-actions {flex-shrink:0;margin:0;padding:12px;border-bottom:1px solid var(--border);}
+#tailor .cv-editor-tabs {flex-shrink:0;margin:0;padding:0 6px;gap:0;}
+#tailor .cv-editor-tabs button {padding:12px 4px;font-size:12px;}
+#tailor .cv-editor-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 12px;scrollbar-gutter:stable;}
+#tailor .tools .ai-tailoring-button {flex-shrink:0;width:calc(100% - 24px);margin:10px 12px 0;padding:10px 8px;min-height:36px;font-size:12px;}
+#tailor .tools .tool-hint {flex-shrink:0;margin:7px 12px 12px;font-size:11px;line-height:1.45;}
+#tailor .workspace-editor-extras:empty {display:none;}
+#tailor .workspace-editor-extras {flex:1;min-height:0;overflow:hidden;}
+#tailor .workspace-editor-extras>.tools {position:relative;height:100%;display:flex;flex-direction:column;min-height:0;gap:0;overflow:auto;padding:12px;margin:0;border:0;box-shadow:none;border-radius:0;overscroll-behavior:contain;}
+#tailor .workspace-editor-extras .pdf-design-history {display:flex;gap:4px;position:absolute;top:12px;right:12px;z-index:2;}
+#tailor .workspace-editor-extras .pdf-design-history button {width:30px;min-height:30px;padding:4px;color:var(--primary);background:var(--soft);border:1px solid var(--border);font:18px var(--mono);}
+#tailor .workspace-editor-extras .cv-history-actions {display:flex;}
+#tailor .workspace-editor-extras .cv-editor-toolbar-actions {padding-right:85px;}
+#tailor .workspace-editor-extras .cv-editor-controls-slot {min-height:180px;flex:1;display:flex;}
+#tailor .workspace-editor-extras .pdf-inspector {order:initial;min-height:0;flex-shrink:0;padding:0;font-size:12px;}
+#tailor .workspace-editor-extras:has(.pdf-inspector) .cv-editor-controls-slot {display:flex;flex:0 0 auto;min-height:0;}
+#tailor .workspace-editor-extras:has(.pdf-inspector) .cv-editor-scroll {display:none;}
+#tailor .workspace-editor-extras:has(.pdf-inspector)>.tools {display:flex;overflow:hidden;padding:0;}
+#tailor .workspace-editor-extras:has(.pdf-inspector) .pdf-inspector {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 12px 12px;}
+#tailor .workspace-editor-extras:has(.pdf-inspector)>.tools>.pdf-tools {flex-shrink:0;padding:0 12px;}
+#tailor .workspace-editor-extras:has(.pdf-inspector) .pdf-inspector h3 {position:sticky;top:-12px;background:var(--paper);z-index:1;margin:0;padding:12px 0;}
+#tailor .workspace-preview {grid-column:2;grid-row:2;min-height:0;min-width:0;position:relative;overflow:hidden;background-color:#edf0f3;background-image:linear-gradient(#ccd3db55 1px,transparent 1px),linear-gradient(90deg,#ccd3db55 1px,transparent 1px);background-size:20px 20px;}
+#tailor .workspace-preview-scroll {height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;padding:24px 24px 90px;scrollbar-gutter:stable;}
+#tailor .cv-conversation-workspace,#tailor .cv-preview-shell {display:block;min-width:0;margin:0;padding:0;}
+#tailor .workspace-preview .cv-preview-pages {display:flex;flex-flow:column nowrap;align-items:center;width:max-content;min-width:100%;max-height:none;margin:0;padding:0;gap:24px;overflow:visible;outline:0;scroll-snap-type:none;scrollbar-gutter:auto;}
+#tailor .workspace-preview .cv-preview-page {flex:none;zoom:var(--workspace-zoom);border:1px solid #c5cbd3;border-radius:0;box-shadow:0 4px 14px #2639521a;}
+#tailor .original-editor {display:block;margin:0;}
+#tailor .pdf-scroll {overflow:visible;background:transparent;border:0;outline:0;box-shadow:none;max-height:none;}
+#tailor .pdf-page-navigation {justify-content:center;gap:12px;margin:0 auto 12px;font:inherit;}
+#tailor .pdf-page-navigation button {border:1px solid var(--border);border-radius:0;background:var(--paper,#fffefa);color:var(--ink,#18304c);min-width:36px;}
+#tailor .pdf-sheet {zoom:var(--workspace-zoom);margin:0 auto;border:1px solid #c5cbd3;box-shadow:0 4px 14px #2639521a;}
+#tailor .workspace-zoom {display:flex;align-items:center;position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:3;gap:4px;padding:5px;background:var(--paper);border:1px solid var(--rule);box-shadow:2px 3px 0 #ccd5e2;white-space:nowrap;}
+#tailor .workspace-zoom button {min-width:28px;height:30px;padding:5px 8px;margin:0;background:transparent;color:var(--muted);border:0;font:600 12px var(--mono);}
+#tailor .workspace-zoom button:last-child {border-left:1px solid var(--border);border-radius:0;}
+#tailor .workspace-zoom button[aria-pressed="true"] {color:var(--primary);background:var(--soft);}
+#tailor .workspace-zoom output {min-width:42px;text-align:center;font:11px var(--mono);}
+#tailor .workspace-suggestions {grid-column:3;grid-row:2;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:var(--paper);border-left:1px solid var(--border);}
+#tailor .workspace-suggestions-heading {display:flex;align-items:center;justify-content:space-between;padding:12px;border-bottom:1px solid var(--border);flex-shrink:0;}
+#tailor .workspace-suggestions-heading h3 {margin:0;font:600 12px var(--mono);}
+#tailor .workspace-suggestions-heading button {padding:2px 7px;margin:0;background:transparent;color:var(--muted);font-size:18px;}
+#tailor .workspace-suggestions-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 10px 94px;scrollbar-gutter:stable;}
+#tailor .tips :is(.tip,.ai-suggestion-card) {
+  --note-bg:#f3f6fb;--note-border:#bdcce1;--note-tag:#e4ecf8;--note-ink:#325a88;
+  padding:11px 12px;margin:0 0 10px;line-height:1.5;font-size:12px;
+  box-shadow:1px 2px 0 #dce2e9;border:1px solid var(--note-border);
+  border-left:2px solid var(--note-border);background:var(--note-bg);border-radius:1px;
+}
+#tailor .tips [data-category="Repeated"] {--note-bg:#fff8e9;--note-border:#dec58c;--note-tag:#f5e6bf;--note-ink:#7b5415;}
+#tailor .tips [data-category="Bullet"] {--note-bg:#eff5ff;--note-border:#adc3e3;--note-tag:#dce8fa;--note-ink:#2c538a;}
+#tailor .tips [data-category="ATS"] {--note-bg:#fff1f0;--note-border:#dcb4b0;--note-tag:#f6ddda;--note-ink:#8b423d;}
+#tailor .tips [data-category="Vague"] {--note-bg:#f5f0ff;--note-border:#c8b7df;--note-tag:#e9def7;--note-ink:#694a8b;}
+#tailor .tips [data-category="AI"] {--note-bg:#edf7f3;--note-border:#adcdbf;--note-tag:#d9ede3;--note-ink:#326d55;}
+#tailor .note-header {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;}
+#tailor .tips .note-header .note-category {display:inline-flex;padding:3px 6px;background:var(--note-tag);color:var(--note-ink);font:600 10px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.04em;border-radius:2px;}
+#tailor .tips .highlight-cv-button {display:grid;place-items:center;flex-shrink:0;width:28px;height:28px;min-height:28px;padding:5px;margin:0;border:1px solid var(--note-border);color:var(--note-ink);background:transparent;}
+#tailor .tips .highlight-cv-button:hover {background:var(--note-tag);}
+#tailor .highlight-cv-button svg {display:block;width:17px;height:17px;}
+#tailor .tips p {margin:7px 0;font-size:12px;}
+#tailor .tip>p {display:block;overflow:visible;}
+#tailor .tips .kicker {margin:6px 0 12px;font:italic 12px Georgia,serif;color:#687b8f;}
+#tailor .tips .ai-suggestions {margin-bottom:16px;}
+#tailor .tips .ai-suggestion-title {display:block;}
+#tailor .tips .ai-suggestion-title h3 {font-size:13px;margin:8px 0;}
+#tailor .tips .ai-suggestion-title span {padding:0;background:none;font-size:10px;}
+#tailor .tips .ai-suggestion-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+#tailor .tips .suggestion-button,#tailor .tips .regenerate-button {padding:7px 8px;margin:0;font-size:11px;border:1px solid var(--border);}
+#tailor .tips .regenerate-button {width:100%;}
+#tailor .workspace-no-notes {font:12px/1.6 var(--display);color:var(--muted);}
+#tailor [data-suggestion-highlight] {outline:2px solid var(--cv-highlight-outline,#ca9a2c);outline-offset:4px;background:var(--cv-highlight-background,#fff0a366);}
+#tailor .emma-dock {position:absolute;right:14px;bottom:14px;z-index:8;}
+#tailor .emma-launcher {display:flex;align-items:center;gap:7px;min-height:40px;padding:9px 13px;background:var(--primary);color:white;border:1px solid #12378f;box-shadow:2px 3px 0 #132f63;font:600 12px var(--mono);}
+#tailor .emma-launcher svg {width:19px;height:19px;}
+#tailor .emma-greeting {position:absolute;right:0;bottom:54px;width:220px;display:flex;align-items:start;background:#fffef6;border:1px solid var(--rule);box-shadow:2px 3px 0 #d7ddc9;}
+#tailor .emma-greeting button {margin:0;padding:10px;background:transparent;color:var(--text);font:12px/1.55 var(--display);text-align:left;}
+#tailor .emma-greeting button:last-child {padding:6px;font-size:16px;}
+#tailor .emma-popup {position:absolute;right:0;bottom:54px;width:min(360px,calc(100vw - 48px));height:min(510px,calc(var(--workspace-preview-height,600px) - 80px));min-height:0;display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--rule);box-shadow:4px 4px 0 #c4d2e3;}
+#tailor .emma-popup>header {display:flex;align-items:center;justify-content:space-between;padding:10px;border-bottom:1px solid var(--border);flex-shrink:0;}
+#tailor .emma-popup>header>div {display:flex;align-items:center;gap:7px;}
+#tailor .emma-popup h3 {margin:0;font:600 12px var(--mono);}
+#tailor .emma-popup>header button {padding:2px 6px;background:transparent;color:var(--text);font-size:18px;}
+#tailor .emma-status {width:6px;height:6px;background:var(--good);border-radius:50%;}
+#tailor .emma-popup .cv-conversation-column,#tailor .emma-popup .cv-conversation {display:flex;flex-direction:column;flex:1;min-height:0;margin:0;padding:0;gap:0;border:0;background:transparent;box-shadow:none;border-radius:0;}
+#tailor .emma-popup .cv-conversation-header,#tailor .emma-popup .cv-avatar {display:none;}
+#tailor .emma-popup .cv-conversation-messages {flex:1;min-height:0;height:auto;max-height:none;overflow:auto;overscroll-behavior:contain;padding:12px;}
+#tailor .emma-popup .cv-conversation-welcome {padding:8px 0;}
+#tailor .emma-popup .cv-conversation-welcome h3 {font-size:14px;}
+#tailor .emma-popup .cv-conversation-welcome p,#tailor .emma-popup .cv-conversation-message p {font:12px/1.6 var(--display);}
+#tailor .emma-popup .cv-conversation-message {padding:10px;border-radius:2px;margin:0 0 10px;}
+#tailor .emma-popup .cv-conversation-message strong {font-size:11px;}
+#tailor .emma-popup .cv-conversation-form {flex-shrink:0;max-height:55%;overflow:auto;overscroll-behavior:contain;padding:10px;border-top:1px solid var(--border);gap:7px;}
+#tailor .emma-popup .cv-conversation-form label {font-size:11px;}
+#tailor .emma-popup textarea {min-height:56px;max-height:100px;font-size:12px;}
+#tailor .emma-popup .cv-conversation-form button {padding:8px;font-size:12px;min-height:32px;}
+#tailor .workspace-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+#tailor .workspace-drawer-backdrop {display:none;}
+@media(min-width:1400px) {#tailor.editor-workspace {--workspace-left:315px;--workspace-right:250px;}}
+@media(max-width:1000px) {
+  #tailor.editor-workspace {height:calc(100dvh - var(--workspace-header-height) - 12px);}
+  #tailor .workspace-body {grid-template-columns:minmax(0,1fr);}
+  #tailor .workspace-preview {grid-column:1;}
+  #tailor .workspace-editor,#tailor .workspace-suggestions {position:absolute;top:38px;bottom:0;width:min(340px,88%);z-index:5;box-shadow:4px 0 16px #182e4930;transition:transform 180ms ease,visibility 180ms ease;}
+  #tailor .workspace-editor {left:0;grid-column:auto;}
+  #tailor .workspace-suggestions {right:0;grid-column:auto;}
+  #tailor[data-left-open="false"] .workspace-editor {transform:translateX(-105%);}
+  #tailor[data-right-open="false"] .workspace-suggestions {transform:translateX(105%);}
+  #tailor .workspace-drawer-heading {display:flex;align-items:center;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--border);flex-shrink:0;}
+  #tailor .workspace-drawer-heading h3 {margin:0;font:600 12px var(--mono);}
+  #tailor .workspace-drawer-heading button {padding:1px 6px;background:none;color:var(--text);font-size:18px;}
+  #tailor .workspace-drawer-backdrop {display:block;position:absolute;inset:38px 0 0;z-index:4;background:#26395240;border:0;margin:0;border-radius:0;}
+  #tailor .workspace-editor>.cv-editor-controls-slot {min-height:0;}
+  #tailor .emma-dock {z-index:3;}
+  #tailor .emma-dock:has(.emma-popup:not([hidden])) {z-index:8;}
+}
+@media(max-width:520px) {
+  #tailor .workspace-toolbar {padding:8px;gap:6px;align-items:start;}
+  #tailor .workspace-heading h2 {font-size:15px;}
+  #tailor .workspace-heading p {display:none;}
+  #tailor .workspace-save-controls {max-width:70%;gap:5px;}
+  #tailor .workspace-save-controls>.save-strip,#tailor .workspace-save-controls>div,#tailor .workspace-save-controls .cv-preview-actions {display:contents;}
+  #tailor .workspace-save-controls .save-strip>[role="status"] {order:3;flex-basis:100%;max-width:none;text-align:right;}
+  #tailor .workspace-save-controls small {order:4;flex-basis:100%;max-width:none;font-size:9px;}
+  #tailor .save-strip [role="status"] {font-size:9px;max-width:110px;}
+  #tailor .workspace-save-controls button {padding:7px;font-size:10px;min-height:30px;}
+  #tailor .workspace-zoom {bottom:16px;left:50%;transform:translateX(-50%);gap:0;padding:3px;}
+  #tailor .workspace-zoom button {padding:4px 6px;font-size:10px;min-width:24px;}
+  #tailor .workspace-zoom output {font-size:10px;min-width:32px;}
+  #tailor .emma-dock {right:8px;bottom:16px;}
+  #tailor .emma-launcher {padding:7px 8px;min-height:36px;}
+  #tailor .emma-launcher span {display:none;}
+  #tailor .emma-popup {width:calc(100vw - 52px);}
+  #tailor .workspace-preview-scroll {padding:18px 24px 80px;}
+}
+@media(prefers-reduced-motion:reduce) {
+  #tailor.editor-workspace *,#tailor.editor-workspace *::before,#tailor.editor-workspace *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important;}
+}
+
+#tailor [data-suggestion-highlight][data-highlight-style="text"] {outline:none;background:transparent;}
+::highlight(joblyst-cv-matches) {background-color:#ffe293;color:#172c46;}
+#tailor .workspace-zoom .workspace-clear-highlights {border-left:1px solid var(--border);font-size:15px;}
+#tailor .tips [data-active-suggestion="true"] {outline:2px solid var(--note-border);outline-offset:1px;}
+#tailor .tips .suggestion-count {font:10px/1.5 var(--mono);color:var(--muted);}
+
+#tailor .tips [data-category="Contact"] {--note-bg:#eef7f7;--note-border:#a9cbce;--note-tag:#d9ecee;--note-ink:#35676c;}
+
+/* Original PDF controls share the template editor's compact notebook toolbar. */
+#tailor .workspace-editor-extras .pdf-design-history {position:static;display:flex;gap:4px;}
+#tailor .workspace-editor-extras .cv-editor-toolbar-actions {padding:12px;}
+#tailor .pdf-text-editor {border:1px solid var(--border);background:var(--paper);}
+#tailor .pdf-selection-toolbar {display:flex;flex-wrap:wrap;align-items:end;gap:6px;padding:8px;background:var(--soft);border-bottom:1px solid var(--border);}
+#tailor .pdf-selection-toolbar label {display:grid;gap:4px;font-size:11px;}
+#tailor .pdf-selection-toolbar input {height:32px;min-width:0;width:66px;padding:4px;border:1px solid var(--border);border-radius:0;font:inherit;background:var(--paper);}
+#tailor .pdf-selection-toolbar input[type="color"] {width:38px;}
+#tailor .pdf-selection-toolbar button {min-width:30px;min-height:32px;padding:5px;border:1px solid var(--border);border-radius:0;background:var(--paper);color:var(--text);font-size:13px;}
+#tailor .pdf-selection-toolbar button[aria-pressed="true"] {background:var(--soft);border-color:var(--primary);color:var(--primary);box-shadow:inset 0 -2px var(--primary);}
+#tailor .pdf-selection-toolbar svg {display:block;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;}
+#tailor .pdf-text-editor textarea {display:block;width:100%;min-height:190px;margin:0;padding:12px;border:0;border-radius:0;box-shadow:none;background:var(--paper);color:var(--text);font-size:13px;line-height:1.55;}
+#tailor .pdf-selection-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
+#tailor .pdf-selection-actions button {flex:1;padding:8px;font-size:12px;border:1px solid var(--border);border-radius:0;}
+
+#tailor .pdf-text-editor textarea:focus {outline:none;box-shadow:none;}
+#tailor .pdf-sheet .pdf-target:is(:hover,[aria-pressed="true"]) {outline:none;background:transparent;}
+#tailor .pdf-sheet .pdf-target:focus-visible {outline:2px solid var(--primary);outline-offset:2px;}
+#tailor .pdf-sheet .pdf-target[aria-pressed="true"],
+#tailor .pdf-sheet .pdf-target[aria-pressed="true"]:focus-visible {outline:2px solid #8b5dc6;outline-offset:4px;background:#d6c1f766;z-index:2;}
+#tailor .pdf-selection-actions {flex-wrap:nowrap;}
+#tailor .pdf-selection-actions button {min-width:0;white-space:normal;}
+#tailor .workspace-editor-extras:has(.pdf-inspector) .pdf-inspector {display:flex;flex-direction:column;overflow:hidden;padding:0;}
+#tailor .workspace-editor-extras:has(.pdf-inspector) .pdf-inspector h3 {position:static;flex-shrink:0;padding:12px;}
+#tailor .pdf-inspector-body {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 12px 12px;}
+#tailor .pdf-selection-actions {flex-shrink:0;gap:8px;margin:0;padding:12px;border-top:1px solid var(--border);background:var(--paper);}
+#tailor .workspace-save-controls .save-strip button,
+#tailor .pdf-selection-actions .pdf-restore-button {border:1px solid var(--rule);background:var(--paper);color:var(--primary);font:700 12px var(--mono);padding:8px 11px;min-height:34px;}
+#tailor .workspace-save-controls .save-strip button:hover:enabled,
+#tailor .pdf-selection-actions .pdf-restore-button:hover:enabled {background:var(--soft);}
+
+/* Document actions stay stationary while the canvas scrolls. */
+#tailor .workspace-bottom-bar {position:absolute;inset:auto 0 0;z-index:4;display:flex;justify-content:center;align-items:center;min-height:58px;padding:10px 12px;border-top:1px solid var(--rule);background:var(--paper);}
+#tailor .cv-canvas-review {min-width:0;width:min(420px,100%);}
+#tailor .cv-canvas-actions {display:flex;justify-content:center;align-items:center;gap:8px;}
+#tailor .cv-canvas-actions button {flex:1;min-width:0;min-height:38px;margin:0;padding:10px 18px;border:1px solid var(--rule);background:var(--paper);color:var(--primary);font:700 12px var(--mono);}
+#tailor .cv-canvas-actions button:hover:enabled {background:var(--soft);}
+#tailor .cv-canvas-actions .primary {background:var(--primary);color:white;border-color:var(--primary);}
+#tailor .cv-canvas-actions .primary:hover:enabled {background:#123caa;}
+#tailor .workspace-preview:has(.workspace-bottom-bar) .workspace-zoom {bottom:74px;}
+#tailor .workspace-preview:has(.workspace-bottom-bar) .workspace-preview-scroll {padding-bottom:148px;}
+#tailor .cv-comparison-panel {position:absolute;bottom:calc(100% + 66px);left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 24px));max-height:calc(var(--workspace-preview-height,600px) - 145px);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--rule);background:var(--paper);box-shadow:3px 4px 0 #cbd6e5;color:var(--text);font-size:12px;}
+#tailor .cv-comparison-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+#tailor .cv-comparison-heading h3 {margin:0;font:700 15px var(--display);}
+#tailor .cv-comparison-heading button {padding:4px 8px;margin:0;min-height:28px;background:var(--soft);color:var(--primary);border:1px solid var(--border);}
+#tailor .cv-comparison-panel p {margin:10px 0;font-size:12px;line-height:1.5;}
+#tailor .cv-comparison-panel table {width:100%;margin-top:12px;border-collapse:collapse;font-size:11px;}
+#tailor .cv-comparison-panel th,#tailor .cv-comparison-panel td {padding:8px 5px;text-align:left;border-bottom:1px solid var(--border);}
+@media(max-width:1000px) {
+  #tailor:has(.workspace-bottom-bar) .emma-dock {bottom:130px;}
+}
+
+#tailor .cv-analysis-error {position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);width:min(420px,calc(100% - 24px));margin:0;padding:12px;border:1px solid var(--error,#b52442);background:var(--paper);color:var(--error,#b52442);font-size:12px;line-height:1.5;}
+#tailor .suggestion-refresh-error {margin:0 0 12px;color:var(--muted);font:12px/1.5 var(--display);}

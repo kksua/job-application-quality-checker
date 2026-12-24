@@ -1,0 +1,6 @@
+.repetition-note {min-width:0;overflow-wrap:anywhere;}
+.repetition-note .repetition-classification {display:block;padding:0;background:transparent;font:600 10px/1.5 var(--mono);color:var(--muted);}
+.repetition-note .repetition-term {margin:8px 0;}
+#tailor .tips .repetition-note>p {display:block;overflow:visible;}
+#tailor .tips .repetition-note[data-category="Duplicate"] {--note-bg:#f5effa;--note-border:#c9b3d9;--note-tag:#eaddf4;--note-ink:#65417e;}
+#tailor .repetition-help {font:11px/1.6 var(--display);color:var(--muted);margin:0 0 12px;}

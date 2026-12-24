@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { dismissConfirmation } from "./confirmation";
+import { documents } from "./api/documents";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Session, SupabaseClient, User } from "@supabase/supabase-js";
-import { connect } from "./api/auth";
+import { connect, setVerifiedUser } from "./api/auth";
 import { resetConsent } from "./api/usage";
 import App from "./App";
-import { Library } from "./Library";
 import "./account.css";
 
 type Mode = "login" | "signup" | "forgot" | "reset" | "account";
@@ -21,13 +22,44 @@ const actions = {
   reset: "Update password",
   account: "Sign out",
 };
+const minimumPasswordLength = 8;
 const base = window.location.origin + "/";
-const initialUrl = new URL(window.location.href);
-const recovery =
-  initialUrl.searchParams.get("flow") === "reset" &&
-  initialUrl.searchParams.has("code");
-const failed =
-  initialUrl.searchParams.has("error") || initialUrl.hash.includes("error=");
+// Exchange a one-use PKCE code only once, including under React StrictMode.
+async function finishCallback(client: SupabaseClient) {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get("code");
+  const failed = url.searchParams.has("error") || url.hash.includes("error=");
+  if (!code && !failed) return false;
+  history.replaceState(null, "", "/");
+  if (!code || failed) throw new Error("Cancelled sign-in");
+  const { data, error } = await client.auth.exchangeCodeForSession(code);
+  if (error || !data.session) throw error;
+  return url.searchParams.get("flow") === "reset";
+}
+
+async function startGoogle(client: SupabaseClient) {
+  const popup = window.open(
+    "about:blank",
+    "_blank",
+    "popup,width=520,height=680",
+  );
+  if (!popup)
+    throw new Error("Allow pop-ups for Joblyst or sign in with email.");
+  try {
+    popup.opener = null;
+    popup.sessionStorage.setItem("joblyst-google", "pending");
+    const { data, error } = await client.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: base, skipBrowserRedirect: true },
+    });
+    if (error) throw error;
+    popup.location.replace(data.url);
+  } catch (error) {
+    popup.close();
+    throw error;
+  }
+}
+
 function AccountDialog({
   client,
   user,
@@ -35,17 +67,22 @@ function AccountDialog({
   show,
   close,
   problem,
+  confirmLeave,
 }: {
-  client: SupabaseClient | null;
+  client: SupabaseClient;
   user: User | null;
   mode: Mode;
   show: (mode: Mode) => void;
   close: () => void;
   problem: string;
+  confirmLeave: () => boolean | Promise<boolean>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
+  const newPassword = mode === "signup" || mode === "reset";
+  const remaining = minimumPasswordLength - Array.from(password).length;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(problem);
@@ -57,18 +94,17 @@ function AccountDialog({
   const credentials = mode === "login" || mode === "signup";
   async function submit(event: FormEvent, google = false) {
     event.preventDefault();
-    if (!client || busy) return;
+    if (busy || (!google && newPassword && remaining > 0)) return;
     setBusy(true);
     setError("");
     setMessage("");
     const auth = client.auth;
     try {
       if (google) {
-        const result = await auth.signInWithOAuth({
-          provider: "google",
-          options: { redirectTo: base },
-        });
-        if (result.error) throw result.error;
+        await startGoogle(client);
+        setMessage(
+          "Finish Google sign-in in the new window. Your CV stays here.",
+        );
       } else if (mode === "login") {
         const result = await auth.signInWithPassword({
           email: email.trim(),
@@ -86,7 +122,7 @@ function AccountDialog({
         if (data.session) close();
         else
           setMessage(
-            "Check your inbox for a confirmation link. Open it in this browser. If you already have an account, sign in instead.",
+            "Check your inbox for a confirmation link. Open it in a new tab in this browser to keep your CV open. If you already have an account, sign in instead.",
           );
       } else if (mode === "forgot") {
         const result = await auth.resetPasswordForEmail(email.trim(), {
@@ -101,6 +137,7 @@ function AccountDialog({
         if (result.error) throw result.error;
         setMessage("Password updated. You can close this window.");
       } else {
+        if (!(await confirmLeave())) return;
         const result = await auth.signOut({ scope: "local" });
         if (result.error) throw result.error;
         close();
@@ -132,29 +169,22 @@ function AccountDialog({
         <>
           <strong>{user?.email}</strong>
           <p>
-            Five AI requests per day, subject to shared limits. Your library
-            stays in this browser.
+            Five AI requests per day, subject to shared limits. Save up to five
+            CVs in My CVs.
           </p>
           <button className="account-link" onClick={() => show("reset")}>
             Change password
           </button>
         </>
       )}
-      {credentials && (
-        <p>Get five daily AI requests and a separate library on this device.</p>
-      )}
-      {mode !== "forgot" && mode !== "reset" && (
+      {mode === "signup" && <p>Unlock 5 daily AI requests.</p>}
+      {mode === "login" && <p>Let's get your CV job-ready.</p>}
+      {mode === "account" && (
         <p className="account-hint">
-          Save your work first. Switching accounts clears the open editor. Saved
-          versions stay in their own library.
+          Signing out clears the editor. Your saved CVs stay in My CVs.
         </p>
       )}
-      {!client && !problem && (
-        <p role="status">
-          Sign-in hasn't been configured yet. You can continue as a guest.
-        </p>
-      )}
-      {client && credentials && (
+      {credentials && !message && (
         <>
           <button
             className="google-login"
@@ -166,7 +196,7 @@ function AccountDialog({
           <div className="account-or">or use email</div>
         </>
       )}
-      {client && !message && (
+      {!message && (
         <form onSubmit={submit}>
           {(credentials || mode === "forgot") && (
             <label>
@@ -181,20 +211,61 @@ function AccountDialog({
             </label>
           )}
           {(credentials || mode === "reset") && (
-            <label>
-              {mode === "reset" ? "New password" : "Password"}
-              <input
-                type="password"
-                autoComplete={
-                  mode === "login" ? "current-password" : "new-password"
-                }
-                required
-                minLength={mode === "login" ? 1 : 8}
-                placeholder={mode === "login" ? "" : "At least 8 characters"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
+            <>
+              <label htmlFor="account-password">
+                {mode === "reset" ? "New password" : "Password"}
+              </label>
+              <div className="password-field">
+                <input
+                  id="account-password"
+                  type={visible ? "text" : "password"}
+                  autoComplete={
+                    newPassword ? "new-password" : "current-password"
+                  }
+                  required
+                  minLength={newPassword ? minimumPasswordLength : 1}
+                  aria-describedby={
+                    newPassword ? "password-feedback" : undefined
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  aria-label={visible ? "Hide password" : "Show password"}
+                  onClick={() => setVisible((value) => !value)}
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+                    <circle cx="12" cy="12" r="3" />
+                    {visible && <path d="M3 3L21 21" />}
+                  </svg>
+                </button>
+              </div>
+              {newPassword && (
+                <small
+                  id="password-feedback"
+                  aria-live="polite"
+                  className={remaining <= 0 ? "password-met" : undefined}
+                >
+                  {!password
+                    ? `At least ${minimumPasswordLength} characters`
+                    : remaining > 0
+                      ? `${remaining} more character${remaining === 1 ? "" : "s"} needed`
+                      : "✓ Minimum length met"}
+                </small>
+              )}
+            </>
           )}
           {mode === "login" && (
             <button
@@ -205,14 +276,18 @@ function AccountDialog({
               Forgot password?
             </button>
           )}
-          <button type="submit" className="account-submit" disabled={busy}>
+          <button
+            type="submit"
+            className="account-submit"
+            disabled={busy || (newPassword && remaining > 0)}
+          >
             {busy ? "Please wait…" : actions[mode]}
           </button>
         </form>
       )}
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
-      {client && (credentials || mode === "forgot") && (
+      {(credentials || mode === "forgot") && (
         <button
           className="account-link"
           onClick={() => show(mode === "login" ? "signup" : "login")}
@@ -220,7 +295,7 @@ function AccountDialog({
           {mode === "login" ? "Create a new account" : "Back to sign in"}
         </button>
       )}
-      {(!client || message) && (
+      {message && (
         <button className="account-submit" onClick={close}>
           {user ? "Done" : "Continue as guest"}
         </button>
@@ -231,8 +306,15 @@ function AccountDialog({
 
 export default function AccountRoot() {
   const [client, setClient] = useState<SupabaseClient | null>(null);
-  const [loading, setLoading] = useState(true);
+  const callback = useRef<Promise<boolean> | null>(null);
+  const leaveRef = useRef<() => boolean | Promise<boolean>>(() => true);
+  const [workspace, setWorkspace] = useState(0);
   const [user, setUser] = useState<User | null>(null);
+  const owner = user?.id;
+  const store = useMemo(
+    () => (client && owner ? documents(client, owner) : undefined),
+    [client, owner],
+  );
   const [mode, setMode] = useState<Mode | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -240,43 +322,57 @@ export default function AccountRoot() {
     let revision = 0;
     let unsubscribe: undefined | (() => void);
     let current: string | undefined;
-    let resetting = recovery;
+    function identify(next: User | null) {
+      if (current !== next?.id) {
+        if (current) setWorkspace((key) => key + 1);
+        current = next?.id;
+        dismissConfirmation();
+        setVerifiedUser(current);
+        resetConsent();
+        window.dispatchEvent(new Event("ai-usage"));
+      }
+      setUser(next);
+    }
     function report(message: string) {
       setError(message);
       setMode("login");
-      setLoading(false);
     }
     connect()
-      .then((provider) => {
-        if (!active) return;
-        if (!provider) {
-          setLoading(false);
-          return;
+      .then(async (provider) => {
+        if (!active || !provider) return;
+        let resetting = false;
+        let failed = false;
+        try {
+          callback.current ??= finishCallback(provider);
+          resetting = await callback.current;
+        } catch {
+          failed = true;
         }
+        if (!active) return;
+        const google = sessionStorage.getItem("joblyst-google") === "pending";
+        sessionStorage.removeItem("joblyst-google");
         setClient(provider);
+        if (failed)
+          report(
+            "This link has expired or sign-in was cancelled. Please try again.",
+          );
         const { data } = provider.auth.onAuthStateChange(
           (event, session: Session | null) => {
             if (!active) return;
             if (event === "PASSWORD_RECOVERY") resetting = true;
             const id = ++revision;
             if (!session) {
-              resetConsent();
-              setUser(null);
-              current = undefined;
-              setLoading(false);
+              identify(null);
+              resetting = false;
               if (event === "SIGNED_OUT") setMode(null);
-              if (
-                event === "INITIAL_SESSION" &&
-                (failed || initialUrl.searchParams.has("code"))
-              ) {
-                history.replaceState(null, "", "/");
-                report(
-                  "This link has expired or sign-in was cancelled. Please try again.",
-                );
-              }
               return;
             }
-            if (current === session.user.id && !resetting) return;
+            if (
+              current === session.user.id &&
+              event === "SIGNED_IN" &&
+              !resetting
+            )
+              return;
             // Keep provider requests outside the SDK's auth event lock.
             window.setTimeout(async () => {
               if (!active || id !== revision) return;
@@ -285,20 +381,27 @@ export default function AccountRoot() {
                   session.access_token,
                 );
                 if (!active || id !== revision) return;
-                if (error || !data.user) throw error;
-                current = data.user.id;
-                resetConsent();
-                setUser(data.user);
-                setError("");
-                setLoading(false);
-                setMode(resetting ? "reset" : null);
+                const verified = data.user;
+                if (
+                  error ||
+                  !verified?.email_confirmed_at ||
+                  verified.is_anonymous ||
+                  verified.id !== session.user.id
+                )
+                  throw error;
+                const changed = current !== verified.id;
+                identify(verified);
+                if (resetting) setMode("reset");
+                else if (changed && !(failed && event === "INITIAL_SESSION")) {
+                  setError("");
+                  setMode(null);
+                  if (google && !failed) window.close();
+                }
                 resetting = false;
-                if (initialUrl.searchParams.has("code") || failed)
-                  history.replaceState(null, "", "/");
               } catch {
                 if (!active || id !== revision) return;
-                setUser(null);
-                current = undefined;
+                resetting = false;
+                identify(null);
                 report("Could not verify this session. Please sign in again.");
               }
             }, 0);
@@ -307,33 +410,24 @@ export default function AccountRoot() {
         unsubscribe = () => data.subscription.unsubscribe();
       })
       .catch(() => {
-        if (active) {
-          setLoading(false);
-          setError(
-            "Sign-in service unavailable. Continue as a guest or refresh to retry.",
-          );
-        }
+        // The guest workspace remains usable if configuration is unavailable.
+        if (active) setClient(null);
       });
     return () => {
       active = false;
+      setVerifiedUser();
       unsubscribe?.();
     };
   }, []);
-  const owner = user?.id;
-  if (loading)
-    return (
-      <div className="account-loading" role="status">
-        Opening Joblyst…
-      </div>
-    );
   return (
     <>
       <App
-        key={owner ?? "guest"}
-        owner={owner}
-        library={Library}
+        key={workspace}
+        store={store}
+        leaveRef={leaveRef}
+        signIn={client && !user ? () => setMode("login") : undefined}
         account={
-          user ? (
+          !client ? null : user ? (
             <button
               className="account-submit"
               onClick={() => setMode("account")}
@@ -355,13 +449,14 @@ export default function AccountRoot() {
           )
         }
       />
-      {mode && (
+      {mode && client && (
         <AccountDialog
-          key={mode}
+          key={mode + error}
           mode={mode}
           client={client}
           user={user}
           problem={error}
+          confirmLeave={() => leaveRef.current()}
           close={() => {
             setMode(null);
             setError("");

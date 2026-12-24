@@ -1,3 +1,10 @@
+export interface PhotoSettings {
+  visible: boolean;
+  fit: "cover" | "contain";
+  size: number;
+  aspectRatio: number;
+}
+
 export interface PersonalInfo {
   fullName: string | null;
   email: string | null;
@@ -9,9 +16,14 @@ export interface PersonalInfo {
   portfolio: string | null;
 
   photoUrl: string | null;
+  photoSettings?: PhotoSettings;
+  linkedinLabel?: string | null;
+  githubLabel?: string | null;
+  portfolioLabel?: string | null;
 }
 
 export interface DateRange {
+  customText?: string;
   startDate: string | null;
   endDate: string | null;
 }
@@ -55,6 +67,7 @@ export interface ProjectItem {
   technologies: string[];
 
   url: string | null;
+  urlLabel?: string | null;
 }
 
 export interface SkillGroup {

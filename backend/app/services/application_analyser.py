@@ -1,12 +1,11 @@
 from app.schemas.analysis import (
     AnalysisResponse,
-    AtsIssueResponse,
-    BulletIssueResponse,
     CriterionScoreResponse,
     ScoreBreakdownResponse,
 )
-from app.services.ats_analyser import analyse_ats_readiness
-from app.services.bullet_analyser import analyse_cv_bullets
+from app.schemas.experience import ExperienceRules
+from app.schemas.repetition import RepetitionRules
+from app.services.cv_review import review_cv_text
 from app.services.scoring.application_score import (
     EDUCATION_QUALIFICATIONS_WEIGHT,
     EXPERIENCE_RELEVANCE_WEIGHT,
@@ -26,15 +25,13 @@ from app.services.scoring.qualification_match import (
 )
 from app.services.scoring.role_alignment import analyse_role_alignment
 from app.services.skill_matcher import analyse_skill_match
-from app.services.text_quality_analyser import (
-    find_repeated_words,
-    find_vague_phrases,
-)
 
 
 def analyse_application_text(
     cv_text: str,
     job_description: str,
+    repetition_rules: RepetitionRules | None = None,
+    experience_rules: ExperienceRules | None = None,
 ) -> AnalysisResponse:
     matching_skills, missing_skills, technical_skills_score = analyse_skill_match(
         cv_text=cv_text,
@@ -49,6 +46,7 @@ def analyse_application_text(
     experience_relevance = analyse_experience_relevance(
         cv_text=cv_text,
         job_description=job_description,
+        rules=experience_rules,
     )
 
     qualification_match = analyse_qualification_match(
@@ -67,16 +65,7 @@ def analyse_application_text(
         location_eligibility_score=location_eligibility.score,
     )
 
-    vague_phrases = find_vague_phrases(cv_text)
-    repeated_words = find_repeated_words(cv_text)
-
-    bullet_issues = [
-        BulletIssueResponse(**issue) for issue in analyse_cv_bullets(cv_text)
-    ]
-
-    ats_score, ats_issues_raw, ats_passed_checks = analyse_ats_readiness(cv_text)
-
-    ats_issues = [AtsIssueResponse(**issue) for issue in ats_issues_raw]
+    writing_review = review_cv_text(cv_text, repetition_rules)
 
     score_breakdown = ScoreBreakdownResponse(
         technical_skills=CriterionScoreResponse(
@@ -102,14 +91,11 @@ def analyse_application_text(
     )
 
     return AnalysisResponse(
+        location_assessment=location_eligibility,
+        experience_assessment=experience_relevance,
         matching_skills=matching_skills,
         missing_skills=missing_skills,
-        vague_phrases=vague_phrases,
-        repeated_words=repeated_words,
-        bullet_issues=bullet_issues,
-        ats_readiness_score=ats_score,
-        ats_issues=ats_issues,
-        ats_passed_checks=ats_passed_checks,
+        **writing_review.model_dump(),
         match_score=application_score.match_score,
         score_breakdown=score_breakdown,
     )
